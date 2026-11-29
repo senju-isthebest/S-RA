@@ -1518,6 +1518,7 @@ export default function App() {
                 <p>
                   {t(lang, 'authSignedInAs')} <strong>{authSession.displayName || authSession.email}</strong> ({authSession.email})
                 </p>
+                <p className="muted">Firebase UID: <code>{authSession.uid}</code></p>
                 <button type="button" className="btn secondary" onClick={handleSignOut}>
                   {t(lang, 'authSignOut')}
                 </button>
