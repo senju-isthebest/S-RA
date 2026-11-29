@@ -1,0 +1,12 @@
+{
+  "name": "sora-owner-admin",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "grant-owner": "node set-owner-claim.mjs",
+    "revoke-owner": "node set-owner-claim.mjs --revoke"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.5.0"
+  }
+}

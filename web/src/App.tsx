@@ -8,6 +8,7 @@ import {
 import type { RevisionPlanResult } from './ai/studyAssistant';
 import { AiAssistantPanel } from './components/AiAssistantPanel';
 import { AnalyticsSection } from './components/AnalyticsSection';
+import { OwnerDashboard } from './components/OwnerDashboard';
 import { ExportPreviewModal } from './components/ExportPreviewModal';
 import { computeStudyAnalytics } from './engine/analyticsEngine';
 import type { ExportDocType } from './engine/pdfExporter';
@@ -64,10 +65,24 @@ type NavTab =
   | 'flashcards'
   | 'notes'
   | 'toolbox'
-  | 'security';
+  | 'security'
+  | 'owner';
 
 const store = new OfflineWorkspaceStore();
 const secretStore = new WebSessionSecretStore();
+
+function hasOwnerClaim(idToken?: string): boolean {
+  if (!idToken) return false;
+  try {
+    const part = idToken.split('.')[1];
+    if (!part) return false;
+    const normalized = part.replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=')));
+    return payload.owner === true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Deterministic recursive-descent arithmetic evaluator (+ - * / ^ and parentheses).
@@ -859,6 +874,11 @@ export default function App() {
             {t(lang, labelKey)}
           </button>
         ))}
+        {hasOwnerClaim(authSession?.idToken) && (
+          <button type="button" className={`tab-btn ${activeTab === 'owner' ? 'active' : ''}`} onClick={() => setActiveTab('owner')}>
+            Owner
+          </button>
+        )}
       </nav>
 
       {banner && (
@@ -870,6 +890,10 @@ export default function App() {
             </button>
           </div>
         </div>
+      )}
+
+      {activeTab === 'owner' && authSession && (
+        <OwnerDashboard session={authSession} config={firebaseEnv} />
       )}
 
       {activeTab === 'dashboard' && (
@@ -1494,6 +1518,7 @@ export default function App() {
                 <p>
                   {t(lang, 'authSignedInAs')} <strong>{authSession.displayName || authSession.email}</strong> ({authSession.email})
                 </p>
+                <p className="muted">Firebase UID: <code>{authSession.uid}</code></p>
                 <button type="button" className="btn secondary" onClick={handleSignOut}>
                   {t(lang, 'authSignOut')}
                 </button>
