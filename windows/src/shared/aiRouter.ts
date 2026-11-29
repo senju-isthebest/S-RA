@@ -63,10 +63,13 @@ function classifyHost(rawHost: string): { blockedReason?: string; isLocal: boole
   const mappedIpv4 = extractMappedIpv4(h);
   if (mappedIpv4) return classifyHost(mappedIpv4);
 
-  if (h.startsWith('fe80:') || h.startsWith('fe8') || h.startsWith('fe9') || h.startsWith('fea') || h.startsWith('feb')) {
+  if (
+    h.includes(':') &&
+    (h.startsWith('fe80:') || h.startsWith('fe8') || h.startsWith('fe9') || h.startsWith('fea') || h.startsWith('feb'))
+  ) {
     return { blockedReason: 'Link-local IPv6 addresses are blocked', isLocal: false };
   }
-  if (h.startsWith('fc') || h.startsWith('fd')) {
+  if (h.includes(':') && (h.startsWith('fc') || h.startsWith('fd'))) {
     return { blockedReason: 'Unique-local IPv6 addresses are blocked', isLocal: false };
   }
 

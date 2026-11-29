@@ -168,24 +168,25 @@ fun QuestionBankPanel(
                                 Text(stringResource(R.string.qb_ref_short, q.chapterNumber, q.sourcePage), style = MaterialTheme.typography.labelSmall)
                             }
                             Row {
-                                IconButton(onClick = { onToggleBookmark(q) }, modifier = Modifier.size(36.dp)) {
+                                IconButton(onClick = { onToggleBookmark(q) }, modifier = Modifier.size(48.dp)) {
                                     Icon(
                                         if (q.bookmarked) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                                         contentDescription = stringResource(R.string.cd_bookmark),
-                                        tint = if (q.bookmarked) SoraWarning else MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = if (q.bookmarked) SoraWarning else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
-                                IconButton(onClick = { notingQuestion = q }, modifier = Modifier.size(36.dp)) {
-                                    Icon(Icons.Rounded.EditNote, contentDescription = stringResource(R.string.cd_personal_note))
+                                IconButton(onClick = { notingQuestion = q }, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.Rounded.EditNote, contentDescription = stringResource(R.string.cd_personal_note), modifier = Modifier.size(20.dp))
                                 }
-                                IconButton(onClick = { editingQuestion = q }, modifier = Modifier.size(36.dp)) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.cd_edit_question))
+                                IconButton(onClick = { editingQuestion = q }, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.cd_edit_question), modifier = Modifier.size(20.dp))
                                 }
-                                IconButton(onClick = { reportingQuestion = q }, modifier = Modifier.size(36.dp)) {
-                                    Icon(Icons.Rounded.Flag, contentDescription = stringResource(R.string.cd_report_error))
+                                IconButton(onClick = { reportingQuestion = q }, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.Rounded.Flag, contentDescription = stringResource(R.string.cd_report_error), modifier = Modifier.size(20.dp))
                                 }
-                                IconButton(onClick = { onToggleHidden(q) }, modifier = Modifier.size(36.dp)) {
-                                    Icon(Icons.Rounded.VisibilityOff, contentDescription = stringResource(R.string.cd_hide_question))
+                                IconButton(onClick = { onToggleHidden(q) }, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.Rounded.VisibilityOff, contentDescription = stringResource(R.string.cd_hide_question), modifier = Modifier.size(20.dp))
                                 }
                             }
                         }

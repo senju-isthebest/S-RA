@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.ai.FullBookAnalysisProgress
 import com.example.data.ai.RetrievedPassage
+import com.example.data.export.ExportDocType
 import com.example.data.export.ExportManager
 import com.example.data.model.*
 import com.example.ui.SoraViewModel
@@ -93,6 +94,9 @@ fun BookWorkspaceScreen(
     var selectedTabIndex by remember { mutableIntStateOf(0) }
     var selectedChapter by remember(chapters) { mutableStateOf(chapters.firstOrNull()) }
     var showTutorSheet by remember { mutableStateOf(false) }
+    var showExportDialog by remember { mutableStateOf(false) }
+    var exportInitialType by remember { mutableStateOf(ExportDocType.TEXTBOOK_SUMMARY) }
+    var showAssistantDialog by remember { mutableStateOf(false) }
 
     val bookQuestions = remember(allQuestions, book.id) { allQuestions.filter { it.bookId == book.id } }
     val bookFlashcards = remember(allFlashcards, book.id) { allFlashcards.filter { it.bookId == book.id } }
@@ -128,6 +132,21 @@ fun BookWorkspaceScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { showAssistantDialog = true },
+                        modifier = Modifier.testTag("workspace_open_assistant_button")
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = stringResource(R.string.cd_assistant_studio), tint = SoraSoftBlue)
+                    }
+                    IconButton(
+                        onClick = {
+                            exportInitialType = ExportDocType.TEXTBOOK_SUMMARY
+                            showExportDialog = true
+                        },
+                        modifier = Modifier.testTag("workspace_open_export_button")
+                    ) {
+                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = stringResource(R.string.cd_export_pdf))
+                    }
                     IconButton(onClick = { onLaunchFocusForBook(book, selectedChapter) }) {
                         Icon(Icons.Rounded.Timer, contentDescription = stringResource(R.string.cd_focus_book))
                     }
@@ -243,7 +262,10 @@ fun BookWorkspaceScreen(
                         book = book,
                         chapter = selectedChapter,
                         onRegenerateChapter = { diff -> selectedChapter?.let { viewModel.generateChapterResources(book, it, diff) } },
-                        onExportPdf = { t, body -> exportManager.sharePdf(t, book.subjectName, body) },
+                        onExportPdf = { _, _ ->
+                            exportInitialType = ExportDocType.CHAPTER_SUMMARY
+                            showExportDialog = true
+                        },
                         onPrint = { t, body -> exportManager.printStudyMaterial(t, book.subjectName, body) }
                     )
 
@@ -275,11 +297,9 @@ fun BookWorkspaceScreen(
                             selectedTabIndex = TAB_IDX_PRACTICE
                         },
                         onCreateCustomExamFrom = { subset -> onLaunchExam(ExamPreset.CUSTOM, subset) },
-                        onExportQuestionsPdf = { subset ->
-                            val body = subset.mapIndexed { idx, q ->
-                                "${idx + 1}. [${q.difficulty} • ${q.questionType}] ${q.questionText}\n$answerLabel${q.correctAnswer}\n$explanationLabel: ${q.explanation}\n"
-                            }.joinToString("\n")
-                            exportManager.sharePdf(book.title, "${subset.size}", body)
+                        onExportQuestionsPdf = { _ ->
+                            exportInitialType = ExportDocType.GENERATED_EXAM
+                            showExportDialog = true
                         }
                     )
 
@@ -302,9 +322,9 @@ fun BookWorkspaceScreen(
                         onCreateCard = { deck, f, b, fmt ->
                             viewModel.createCustomFlashcard(book.id, selectedChapter?.chapterNumber ?: 1L, deck, f, b, fmt)
                         },
-                        onExportDeckPdf = { cards ->
-                            val body = cards.mapIndexed { i, c -> "${i + 1}. ${c.front}\n-> ${c.back}\n" }.joinToString("\n")
-                            exportManager.sharePdf(book.title, "${cards.size}", body)
+                        onExportDeckPdf = { _ ->
+                            exportInitialType = ExportDocType.FLASHCARDS
+                            showExportDialog = true
                         }
                     )
 
@@ -316,7 +336,10 @@ fun BookWorkspaceScreen(
                         },
                         onDeleteNote = { viewModel.deleteNote(it) },
                         onConvertToFlashcards = { viewModel.convertNoteToFlashcards(it) },
-                        onExportNotePdf = { n -> exportManager.sharePdf(n.title, book.title, n.contentMarkdown) }
+                        onExportNotePdf = { _ ->
+                            exportInitialType = ExportDocType.STUDY_NOTES
+                            showExportDialog = true
+                        }
                     )
 
                     TAB_IDX_MIND_MAPS -> MindMapsTab(
@@ -374,6 +397,54 @@ fun BookWorkspaceScreen(
                 selectedTabIndex = TAB_IDX_READ
             },
             onDismiss = { showTutorSheet = false }
+        )
+    }
+
+    if (showExportDialog) {
+        val settingsState by viewModel.settings.collectAsState()
+        val examsState by viewModel.exams.collectAsState()
+        val profileState by viewModel.profile.collectAsState()
+        val revPlan by viewModel.revisionPlanResult.collectAsState()
+        val report = remember(book, chapters, allQuestions, allFlashcards, allNotes, examsState) {
+            viewModel.buildAnalyticsReport()
+        }
+        PdfExportPreviewDialog(
+            initialDocType = exportInitialType,
+            studentName = profileState?.displayName.orEmpty(),
+            language = settingsState.appLanguage,
+            books = listOf(book),
+            chaptersByBook = mapOf(book.id to chapters),
+            notes = allNotes.filter { it.bookId == book.id },
+            questions = bookQuestions,
+            flashcards = bookFlashcards,
+            exams = examsState,
+            analyticsReport = report,
+            revisionPlan = revPlan,
+            secretsToRedact = viewModel.buildExportSecretsList(),
+            onDismiss = { showExportDialog = false }
+        )
+    }
+
+    if (showAssistantDialog) {
+        val assistantReply by viewModel.assistantReply.collectAsState()
+        val mistakeAnalysis by viewModel.mistakeAnalysisResult.collectAsState()
+        val revPlan by viewModel.revisionPlanResult.collectAsState()
+        AiStudyAssistantDialog(
+            books = listOf(book),
+            chaptersByBook = mapOf(book.id to chapters),
+            initialBookId = book.id,
+            initialChapterNumber = selectedChapter?.chapterNumber,
+            aiBusyLabel = aiBusyLabel,
+            assistantReply = assistantReply,
+            mistakeAnalysis = mistakeAnalysis,
+            revisionPlan = revPlan,
+            viewModel = viewModel,
+            onExportRevisionPlanPdf = {
+                showAssistantDialog = false
+                exportInitialType = ExportDocType.REVISION_PLAN
+                showExportDialog = true
+            },
+            onDismiss = { showAssistantDialog = false }
         )
     }
 }

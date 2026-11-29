@@ -71,10 +71,13 @@ function classifyHost(rawHost: string): { blockedReason?: string; isLocal: boole
     return classifyHost(mappedIpv4);
   }
 
-  if (h.startsWith('fe80:') || h.startsWith('fe8') || h.startsWith('fe9') || h.startsWith('fea') || h.startsWith('feb')) {
+  if (
+    h.includes(':') &&
+    (h.startsWith('fe80:') || h.startsWith('fe8') || h.startsWith('fe9') || h.startsWith('fea') || h.startsWith('feb'))
+  ) {
     return { blockedReason: 'Link-local IPv6 addresses are blocked for security', isLocal: false };
   }
-  if (h.startsWith('fc') || h.startsWith('fd')) {
+  if (h.includes(':') && (h.startsWith('fc') || h.startsWith('fd'))) {
     return { blockedReason: 'Unique-local IPv6 addresses are blocked', isLocal: false };
   }
 
@@ -212,8 +215,11 @@ export async function generateWithRouter(
   systemPrompt: string,
   config: AiProviderConfig,
   fetchImpl: typeof fetch = fetch,
-  options?: { localOnlyPrivacyMode?: boolean; runtimeGeminiApiKey?: string }
+  options?: { localOnlyPrivacyMode?: boolean; runtimeGeminiApiKey?: string; signal?: AbortSignal }
 ): Promise<AiTurnResult> {
+  if (options?.signal?.aborted) {
+    throw new DOMException('AI request cancelled by user.', 'AbortError');
+  }
   const privacyMode = Boolean(options?.localOnlyPrivacyMode);
   const resolvedGeminiKey = (options?.runtimeGeminiApiKey ?? config.geminiApiKey ?? '').trim();
 
@@ -239,6 +245,13 @@ export async function generateWithRouter(
 
   let lastErr = 'No configured AI provider succeeded';
   for (const provider of order) {
+    if (options?.signal?.aborted) {
+      throw new DOMException('AI request cancelled by user.', 'AbortError');
+    }
+    const controller = new AbortController();
+    const onExternalAbort = () => controller.abort();
+    options?.signal?.addEventListener('abort', onExternalAbort, { once: true });
+    const timer = setTimeout(() => controller.abort(), config.timeoutMs);
     try {
       if (provider === 'OLLAMA') {
         const check = validateOllamaEndpoint(config.ollamaEndpoint);
@@ -246,62 +259,56 @@ export async function generateWithRouter(
         if (privacyMode && !check.isLocal) {
           throw new Error('Local-Only Privacy Mode requires a local/private Ollama endpoint.');
         }
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), config.timeoutMs);
-        try {
-          const res = await fetchImpl(`${check.normalized}/api/chat`, {
-            method: 'POST',
-            redirect: 'error',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({
-              model: config.ollamaModel || 'llama3.2:3b',
-              stream: false,
-              messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: prompt }
-              ]
-            })
-          });
-          if (!res.ok) throw new Error(`Ollama HTTP ${res.status}`);
-          const json = (await res.json()) as { message?: { content?: string } };
-          const text = json.message?.content?.trim() ?? '';
-          if (!text) throw new Error('Empty Ollama response');
-          return { text, provider: 'OLLAMA', model: config.ollamaModel };
-        } finally {
-          clearTimeout(timer);
-        }
+        const res = await fetchImpl(`${check.normalized}/api/chat`, {
+          method: 'POST',
+          redirect: 'error',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            model: config.ollamaModel || 'llama3.2:3b',
+            stream: false,
+            messages: [
+              { role: 'system', content: systemPrompt },
+              { role: 'user', content: prompt }
+            ]
+          })
+        });
+        if (!res.ok) throw new Error(`Ollama HTTP ${res.status}`);
+        const json = (await res.json()) as { message?: { content?: string } };
+        const text = json.message?.content?.trim() ?? '';
+        if (!text) throw new Error('Empty Ollama response');
+        return { text, provider: 'OLLAMA', model: config.ollamaModel };
       } else {
         if (!resolvedGeminiKey) throw new Error('Gemini API key not configured');
         const model = config.geminiModel || 'gemini-3-flash-preview';
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), config.timeoutMs);
-        try {
-          const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-          const res = await fetchImpl(url, {
-            method: 'POST',
-            redirect: 'error',
-            headers: {
-              'Content-Type': 'application/json',
-              'x-goog-api-key': resolvedGeminiKey
-            },
-            signal: controller.signal,
-            body: JSON.stringify({
-              systemInstruction: { parts: [{ text: systemPrompt }] },
-              contents: [{ role: 'user', parts: [{ text: prompt }] }]
-            })
-          });
-          if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
-          const json = (await res.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
-          const text = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? '';
-          if (!text) throw new Error('Empty Gemini response');
-          return { text, provider: 'GEMINI', model };
-        } finally {
-          clearTimeout(timer);
-        }
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+        const res = await fetchImpl(url, {
+          method: 'POST',
+          redirect: 'error',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': resolvedGeminiKey
+          },
+          signal: controller.signal,
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: prompt }] }]
+          })
+        });
+        if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
+        const json = (await res.json()) as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> };
+        const text = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? '';
+        if (!text) throw new Error('Empty Gemini response');
+        return { text, provider: 'GEMINI', model };
       }
     } catch (err) {
+      if (options?.signal?.aborted) {
+        throw new DOMException('AI request cancelled by user.', 'AbortError');
+      }
       lastErr = redactSecrets(err instanceof Error ? err.message : 'Provider call failed', [resolvedGeminiKey]);
+    } finally {
+      clearTimeout(timer);
+      options?.signal?.removeEventListener('abort', onExternalAbort);
     }
   }
   throw new Error(lastErr);

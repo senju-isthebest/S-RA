@@ -72,6 +72,7 @@ function formatPageTextItems(items: Array<TextItemLike | Record<string, unknown>
   lines.sort((a, b) => b.y - a.y);
 
   const renderedLines = lines.map((line) => {
+    line.entries.sort((a, b) => a.x - b.x);
     const joined = line.entries.map((e) => e.str).join(' ');
     return joined.replace(/[ \t]{2,}/g, ' ').trim();
   });

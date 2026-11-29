@@ -190,4 +190,21 @@ class ExamEngineTest {
         val reversedOrder = ExamEngine.evaluateOffline(ordering, "2025 -> 2015 -> 2005 -> 1995")
         assertFalse(reversedOrder.isCorrect)
     }
+
+    @Test
+    fun `offline exam cache scopes storage by uid to prevent cross-account leakage`() {
+        val dir = tempFolder.newFolder("scoped_exams")
+        val cacheA = OfflineExamCache(dir, uid = "account_alpha")
+        val cacheB = OfflineExamCache(dir, uid = "account_beta")
+
+        cacheA.saveExam(ExamRecord(id = "exam_a", title = "Account A Physics"))
+        cacheB.saveExam(ExamRecord(id = "exam_b", title = "Account B Biology"))
+
+        assertEquals(listOf("exam_a"), cacheA.loadAll().map { it.id })
+        assertEquals(listOf("exam_b"), cacheB.loadAll().map { it.id })
+
+        cacheA.clearAll()
+        assertTrue(cacheA.loadAll().isEmpty())
+        assertEquals(listOf("exam_b"), cacheB.loadAll().map { it.id })
+    }
 }

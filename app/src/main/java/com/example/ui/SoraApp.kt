@@ -134,7 +134,7 @@ private fun SoraAuthenticatedContent(
                 val db = FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
                 val repository = SoraRepository(db, Firebase.auth)
                 val aiService = SoraAiService(configProvider = { aiConfigRef.get() })
-                val processor = DocumentProcessor(appContext, aiService)
+                val processor = DocumentProcessor(appContext, aiService, storageScopeUid = uid)
                 return SoraViewModel(repository, aiService, processor, userPreferences, uid, appContext) as T
             }
         }
@@ -145,6 +145,7 @@ private fun SoraAuthenticatedContent(
     val books by viewModel.books.collectAsStateWithLifecycle()
     val selectedBookId by viewModel.selectedBookId.collectAsStateWithLifecycle()
     val chapters by viewModel.selectedBookChapters.collectAsStateWithLifecycle()
+    val cachedChaptersByBook by viewModel.cachedChaptersByBook.collectAsStateWithLifecycle()
     val glossary by viewModel.selectedBookGlossary.collectAsStateWithLifecycle()
     val loadedPages by viewModel.loadedBookPages.collectAsStateWithLifecycle()
     val questions by viewModel.questions.collectAsStateWithLifecycle()
@@ -227,7 +228,7 @@ private fun SoraAuthenticatedContent(
     val selectedBook = remember(books, selectedBookId) {
         selectedBookId?.let { id -> books.firstOrNull { it.id == id } }
     }
-    val revisionQueue = remember(books, chapters, questions, flashcards, tasks) {
+    val revisionQueue = remember(books, chapters, cachedChaptersByBook, questions, flashcards, tasks) {
         viewModel.getSmartRevisionQueue()
     }
 

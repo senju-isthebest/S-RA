@@ -24,6 +24,7 @@ declare module 'electron' {
     loadFile(filePath: string): Promise<void>;
     webContents: {
       setWindowOpenHandler(handler: () => { action: 'deny' | 'allow' }): void;
+      on(event: string, listener: (event: { preventDefault(): void }, url: string) => void): void;
     };
   }
   export const app: App;

@@ -5,6 +5,12 @@ import {
   testOllamaConnection,
   validateOllamaEndpoint
 } from './ai/aiRouter';
+import type { RevisionPlanResult } from './ai/studyAssistant';
+import { AiAssistantPanel } from './components/AiAssistantPanel';
+import { AnalyticsSection } from './components/AnalyticsSection';
+import { ExportPreviewModal } from './components/ExportPreviewModal';
+import { computeStudyAnalytics } from './engine/analyticsEngine';
+import type { ExportDocType } from './engine/pdfExporter';
 import { extractPdfTextFromArrayBuffer } from './engine/pdfExtractor';
 import {
   evaluateAnswerOffline,
@@ -41,6 +47,8 @@ import type {
   BookPage,
   ExamRecord,
   Flashcard,
+  FocusSession,
+  PlannerTask,
   QuestionItem,
   RetrievedPassage,
   SoraWorkspaceState,
@@ -49,6 +57,7 @@ import type {
 
 type NavTab =
   | 'dashboard'
+  | 'analytics'
   | 'library'
   | 'reader'
   | 'exams'
@@ -150,12 +159,17 @@ export function evaluateMathExpression(expr: string): string {
 }
 
 export default function App() {
-  const [workspace, setWorkspace] = useState<SoraWorkspaceState>(() => store.loadWorkspace());
   const [authSession, setAuthSession] = useState<AuthSession | null>(() => store.loadAuthSession());
+  const [workspace, setWorkspace] = useState<SoraWorkspaceState>(() =>
+    store.loadWorkspace(store.loadAuthSession()?.uid)
+  );
   const [syncState, setSyncState] = useState(() => store.loadSyncMeta(store.loadAuthSession()?.uid));
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
-  const [selectedBookId, setSelectedBookId] = useState<string>(() => store.loadWorkspace().books[0]?.id ?? '');
+  const [selectedBookId, setSelectedBookId] = useState<string>(
+    () => store.loadWorkspace(store.loadAuthSession()?.uid).books[0]?.id ?? ''
+  );
   const [banner, setBanner] = useState<string>('');
+  const [pendingDeleteBookId, setPendingDeleteBookId] = useState<string | null>(null);
 
   // Ephemeral runtime Gemini API key (memory / optional WebCrypto sessionStorage, NEVER localStorage)
   const [geminiKeyInput, setGeminiKeyInput] = useState<string>(() => secretStore.getMemorySecret('gemini_api_key'));
@@ -200,19 +214,24 @@ export default function App() {
   const [noteTitle, setNoteTitle] = useState('');
   const [noteBody, setNoteBody] = useState('');
 
-  // Toolbox UI
+  // Toolbox & Expansion Modals UI
   const [calcExpr, setCalcExpr] = useState('(12 + 8) * 3.5');
   const [calcOutput, setCalcOutput] = useState('70');
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportInitialDocType, setExportInitialDocType] = useState<ExportDocType>('STUDY_PROGRESS_REPORT');
+  const [aiPanelOpen, setAiPanelOpen] = useState(false);
+  const [latestRevisionPlan, setLatestRevisionPlan] = useState<RevisionPlanResult | null>(null);
 
   const lang = workspace.settings.language;
   const currentUid = authSession?.uid;
   const firebaseEnv = useMemo(() => readFirebaseWebEnv(), []);
   const firebaseConfigured = isFirebaseSyncConfigured(firebaseEnv);
+  const analyticsReport = useMemo(() => computeStudyAnalytics(workspace), [workspace]);
 
   useEffect(() => {
     applyDocumentDirection(lang);
-    store.saveWorkspace(workspace);
-  }, [lang, workspace]);
+    store.saveWorkspace(workspace, currentUid);
+  }, [lang, workspace, currentUid]);
 
   useEffect(() => {
     setSyncState(store.loadSyncMeta(currentUid));
@@ -222,6 +241,11 @@ export default function App() {
     () => workspace.books.find((b) => b.id === selectedBookId) ?? workspace.books[0],
     [workspace.books, selectedBookId]
   );
+
+  const openExportDialog = (docType: ExportDocType) => {
+    setExportInitialDocType(docType);
+    setExportModalOpen(true);
+  };
 
   const enqueueSync = (opType: SyncOperation['opType'], entityId: string, payload: unknown) => {
     const queue = store.enqueueOperation(
@@ -248,43 +272,66 @@ export default function App() {
     setSyncState(nextMeta);
   };
 
-  const mergeRemoteWorkspace = (remote: Awaited<ReturnType<typeof pullWorkspaceFromFirestore>>) => {
+  const mergeWorkspaceStates = (
+    base: SoraWorkspaceState,
+    remote: Awaited<ReturnType<typeof pullWorkspaceFromFirestore>>
+  ): { merged: SoraWorkspaceState; conflicts: number } => {
     let conflicts = 0;
-    setWorkspace((prev) => {
-      const bookMap = new Map(prev.books.map((b) => [b.id, b]));
-      for (const rb of remote.books) {
-        const lb = bookMap.get(rb.id);
-        if (!lb) {
-          bookMap.set(rb.id, rb);
-        } else {
-          const merged = ConflictResolver.mergeBook(lb, rb);
-          if (merged.hadConflict) conflicts++;
-          bookMap.set(rb.id, merged.book);
+    const bookMap = new Map(base.books.map((b) => [b.id, b]));
+    for (const rb of remote.books) {
+      const lb = bookMap.get(rb.id);
+      if (!lb) {
+        bookMap.set(rb.id, rb);
+      } else {
+        const merged = ConflictResolver.mergeBook(lb, rb);
+        if (merged.hadConflict) conflicts++;
+        bookMap.set(rb.id, merged.book);
+      }
+    }
+
+    const noteMap = new Map(base.notes.map((n) => [n.id, n]));
+    for (const rn of remote.notes) {
+      const ln = noteMap.get(rn.id);
+      if (!ln || rn.updatedAtMillis > ln.updatedAtMillis) {
+        if (ln && rn.contentMarkdown !== ln.contentMarkdown) conflicts++;
+        noteMap.set(rn.id, rn);
+      }
+    }
+
+    const examMap = new Map(base.exams.map((e) => [e.id, e]));
+    for (const re of remote.exams) {
+      if (!examMap.has(re.id)) examMap.set(re.id, re);
+    }
+
+    let nextSettings = base.settings;
+    const remotePref = remote.preferences;
+    const remotePrefTs = remotePref?.clientUpdatedAtMillis ?? 0;
+    if (remotePref && remotePrefTs > base.settings.updatedAtMillis) {
+      nextSettings = {
+        ...base.settings,
+        language: remotePref.language ?? base.settings.language,
+        updatedAtMillis: remotePrefTs,
+        aiConfig: {
+          ...base.settings.aiConfig,
+          strategy: remotePref.aiConfig?.strategy ?? base.settings.aiConfig.strategy,
+          ollamaModel: remotePref.aiConfig?.ollamaModel ?? base.settings.aiConfig.ollamaModel,
+          geminiModel: remotePref.aiConfig?.geminiModel ?? base.settings.aiConfig.geminiModel,
+          timeoutMs: remotePref.aiConfig?.timeoutMs ?? base.settings.aiConfig.timeoutMs,
+          geminiApiKey: ''
         }
-      }
+      };
+    }
 
-      const noteMap = new Map(prev.notes.map((n) => [n.id, n]));
-      for (const rn of remote.notes) {
-        const ln = noteMap.get(rn.id);
-        if (!ln || rn.updatedAtMillis > ln.updatedAtMillis) {
-          if (ln && rn.contentMarkdown !== ln.contentMarkdown) conflicts++;
-          noteMap.set(rn.id, rn);
-        }
-      }
-
-      const examMap = new Map(prev.exams.map((e) => [e.id, e]));
-      for (const re of remote.exams) {
-        if (!examMap.has(re.id)) examMap.set(re.id, re);
-      }
-
-      return {
-        ...prev,
+    return {
+      conflicts,
+      merged: {
+        ...base,
         books: Array.from(bookMap.values()),
         notes: Array.from(noteMap.values()),
-        exams: Array.from(examMap.values())
-      };
-    });
-    return conflicts;
+        exams: Array.from(examMap.values()),
+        settings: nextSettings
+      }
+    };
   };
 
   const handleSyncNow = async () => {
@@ -336,7 +383,12 @@ export default function App() {
       let conflicts = pushResult.conflictsResolved;
       if (isOnline) {
         const remote = await pullWorkspaceFromFirestore(freshSession, firebaseEnv);
-        conflicts += mergeRemoteWorkspace(remote);
+        const { merged, conflicts: mergeConflicts } = mergeWorkspaceStates(workspace, remote);
+        conflicts += mergeConflicts;
+        setWorkspace(merged);
+        if (!selectedBookId && merged.books[0]) {
+          setSelectedBookId(merged.books[0].id);
+        }
       }
 
       const finalState = {
@@ -382,12 +434,17 @@ export default function App() {
         mode === 'signup'
           ? await signUpWithEmail(authEmail, authPassword, authDisplayName, firebaseEnv)
           : await signInWithEmail(authEmail, authPassword, firebaseEnv);
+      const scopedLocal = store.loadWorkspace(session.uid);
       store.saveAuthSession(session);
       setAuthSession(session);
       setAuthPassword('');
+      setPendingDeleteBookId(null);
       setSyncState(store.loadSyncMeta(session.uid));
       const remote = await pullWorkspaceFromFirestore(session, firebaseEnv);
-      mergeRemoteWorkspace(remote);
+      const { merged } = mergeWorkspaceStates(scopedLocal, remote);
+      store.saveWorkspace(merged, session.uid);
+      setWorkspace(merged);
+      setSelectedBookId(merged.books[0]?.id ?? '');
       setBanner(`Signed in as ${session.email}`);
     } catch (err) {
       setBanner(err instanceof Error ? err.message : 'Authentication failed');
@@ -397,11 +454,15 @@ export default function App() {
   };
 
   const handleSignOut = () => {
+    const guestState = store.loadWorkspace('guest');
     store.saveAuthSession(null);
     secretStore.clearAll();
     setGeminiKeyInput('');
     setAuthSession(null);
     setDeleteConfirmText('');
+    setPendingDeleteBookId(null);
+    setWorkspace(guestState);
+    setSelectedBookId(guestState.books[0]?.id ?? '');
     setSyncState(store.loadSyncMeta('guest'));
     setBanner('Signed out. Ephemeral session secrets cleared.');
   };
@@ -418,13 +479,15 @@ export default function App() {
       }
       await deleteFirebaseAccount(fresh, firebaseEnv);
       store.clearAll(fresh.uid);
+      const guestState = store.loadWorkspace('guest');
       secretStore.clearAll();
       setGeminiKeyInput('');
       setAuthSession(null);
       setDeleteConfirmText('');
-      setWorkspace(store.loadWorkspace());
+      setPendingDeleteBookId(null);
+      setWorkspace(guestState);
       setSyncState(store.loadSyncMeta('guest'));
-      setSelectedBookId('');
+      setSelectedBookId(guestState.books[0]?.id ?? '');
       setBanner('Account and all cloud & local data permanently deleted.');
     } catch (err) {
       if (err instanceof FirebaseSyncError && err.code === 'REAUTH_REQUIRED') {
@@ -685,6 +748,7 @@ export default function App() {
       else if (ans.trim()) incorrectCount++;
     });
     const pct = totalMarks > 0 ? Math.round((score / totalMarks) * 100) : 0;
+    const nowMillis = Date.now();
     const updated: ExamRecord = {
       ...activeExam,
       answersByQuestionId: examAnswers,
@@ -692,11 +756,24 @@ export default function App() {
       score,
       totalMarks,
       percentage: pct,
+      submittedAtMillis: nowMillis,
+      timeSpentSeconds: Math.max(30, Math.round((nowMillis - activeExam.createdAtMillis) / 1000)),
       status: 'SUBMITTED'
     };
     setWorkspace((prev) => ({
       ...prev,
-      exams: prev.exams.map((ex) => (ex.id === updated.id ? updated : ex))
+      exams: prev.exams.map((ex) => (ex.id === updated.id ? updated : ex)),
+      questions: prev.questions.map((q) => {
+        const ev = evals[q.id];
+        if (!ev) return q;
+        return {
+          ...q,
+          attempts: (q.attempts ?? 0) + 1,
+          correctCount: (q.correctCount ?? 0) + (ev.isCorrect ? 1 : 0),
+          incorrectCount: (q.incorrectCount ?? 0) + (ev.isCorrect ? 0 : 1),
+          mistakeResolved: ev.isCorrect
+        };
+      })
     }));
     enqueueSync('SUBMIT_EXAM', updated.id, {
       title: updated.title,
@@ -763,6 +840,7 @@ export default function App() {
         {(
           [
             ['dashboard', 'navDashboard'],
+            ['analytics', 'navAnalytics'],
             ['library', 'navLibrary'],
             ['reader', 'navReader'],
             ['exams', 'navExams'],
@@ -818,15 +896,72 @@ export default function App() {
                 </button>
               ))
             )}
+            <div className="row-wrap">
+              <button type="button" className="btn secondary" onClick={() => setAiPanelOpen(true)}>
+                {t(lang, 'aiAssistantTitle')}
+              </button>
+              <button type="button" className="btn" onClick={() => openExportDialog('STUDY_PROGRESS_REPORT')}>
+                {t(lang, 'exportPdfBtn')}
+              </button>
+            </div>
           </div>
           <div className="card">
-            <h3>{t(lang, 'uploadTitle')}</h3>
-            <p className="muted">{t(lang, 'uploadSub')}</p>
-            <button type="button" className="btn" onClick={() => setActiveTab('library')}>
-              {t(lang, 'navLibrary')}
-            </button>
+            <h3>{t(lang, 'analyticsTitle')}</h3>
+            <p className="muted">
+              {analyticsReport.overallProgressPercent}% overall • {analyticsReport.submittedExamsCount} exams •{' '}
+              {analyticsReport.totalRecordedFocusMinutes}m focus
+            </p>
+            <div className="row-wrap">
+              <button type="button" className="btn" onClick={() => setActiveTab('analytics')}>
+                {t(lang, 'navAnalytics')}
+              </button>
+              <button type="button" className="btn secondary" onClick={() => setActiveTab('library')}>
+                {t(lang, 'navLibrary')}
+              </button>
+            </div>
           </div>
         </section>
+      )}
+
+      {activeTab === 'analytics' && (
+        <AnalyticsSection
+          report={analyticsReport}
+          books={workspace.books}
+          tasks={workspace.tasks ?? []}
+          lang={lang}
+          onLogFocusSession={(minutes, goal, bookId) => {
+            const bookObj = workspace.books.find((b) => b.id === bookId);
+            const session: FocusSession = {
+              id: `fs_${Date.now()}`,
+              subjectName: bookObj?.subjectName ?? 'General',
+              bookId,
+              durationMinutes: minutes,
+              goalText: goal,
+              completedAtMillis: Date.now()
+            };
+            setWorkspace((prev) => ({
+              ...prev,
+              focusSessions: [session, ...(prev.focusSessions ?? [])]
+            }));
+            setBanner(`${minutes}m study session recorded.`);
+          }}
+          onToggleTask={(taskId) => {
+            setWorkspace((prev) => ({
+              ...prev,
+              tasks: (prev.tasks ?? []).map((tk) =>
+                tk.id === taskId
+                  ? {
+                      ...tk,
+                      completed: !tk.completed,
+                      completedAtMillis: !tk.completed ? Date.now() : undefined
+                    }
+                  : tk
+              )
+            }));
+          }}
+          onOpenExportModal={() => openExportDialog('LEARNING_ANALYTICS')}
+          onOpenAiAssistant={() => setAiPanelOpen(true)}
+        />
       )}
 
       {activeTab === 'library' && (
@@ -880,9 +1015,31 @@ export default function App() {
                     >
                       {b.title} ({b.totalPages}p)
                     </button>
-                    <button type="button" className="btn danger" onClick={() => handleDeleteBook(b.id)}>
-                      {t(lang, 'deleteBook')}
-                    </button>
+                    {pendingDeleteBookId === b.id ? (
+                      <div className="row-wrap">
+                        <button
+                          type="button"
+                          className="btn danger"
+                          onClick={() => {
+                            setPendingDeleteBookId(null);
+                            handleDeleteBook(b.id);
+                          }}
+                        >
+                          {t(lang, 'confirmDeleteBook')}
+                        </button>
+                        <button
+                          type="button"
+                          className="tab-btn"
+                          onClick={() => setPendingDeleteBookId(null)}
+                        >
+                          {t(lang, 'cancelAction')}
+                        </button>
+                      </div>
+                    ) : (
+                      <button type="button" className="btn danger" onClick={() => setPendingDeleteBookId(b.id)}>
+                        {t(lang, 'deleteBook')}
+                      </button>
+                    )}
                   </div>
                 </div>
               ))
@@ -999,7 +1156,17 @@ export default function App() {
           </div>
 
           <div className="card">
-            <h3>{t(lang, 'navReader')}</h3>
+            <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+              <h3 style={{ margin: 0 }}>{t(lang, 'navReader')}</h3>
+              <div className="row-wrap">
+                <button type="button" className="tab-btn" onClick={() => setAiPanelOpen(true)}>
+                  {t(lang, 'aiAssistantTitle')}
+                </button>
+                <button type="button" className="tab-btn" onClick={() => openExportDialog('TEXTBOOK_SUMMARY')}>
+                  {t(lang, 'exportPdfBtn')}
+                </button>
+              </div>
+            </div>
             <textarea
               rows={3}
               value={qaQuery}
@@ -1187,7 +1354,12 @@ export default function App() {
                       type="button"
                       className="btn"
                       onClick={() => {
-                        const nextCard = nextSm2Schedule(currentCard, rating);
+                        const rated = nextSm2Schedule(currentCard, rating);
+                        const nextCard: Flashcard = {
+                          ...rated,
+                          lastReviewedAtMillis: Date.now(),
+                          lastRating: rating === 'HARD' ? 'HARD' : rating === 'MEDIUM' ? 'GOOD' : 'EASY'
+                        };
                         setWorkspace((prev) => ({
                           ...prev,
                           flashcards: prev.flashcards.map((c) => (c.id === nextCard.id ? nextCard : c))
@@ -1412,12 +1584,14 @@ export default function App() {
                 className="btn danger"
                 onClick={() => {
                   store.clearAll(currentUid);
+                  const nextState = store.loadWorkspace(currentUid ? 'guest' : undefined);
                   secretStore.clearAll();
                   setGeminiKeyInput('');
                   setAuthSession(null);
-                  setWorkspace(store.loadWorkspace());
+                  setPendingDeleteBookId(null);
+                  setWorkspace(nextState);
                   setSyncState(store.loadSyncMeta('guest'));
-                  setSelectedBookId('');
+                  setSelectedBookId(nextState.books[0]?.id ?? '');
                 }}
               >
                 {t(lang, 'clearData')}
@@ -1538,6 +1712,62 @@ export default function App() {
           </div>
         </section>
       )}
+
+      <ExportPreviewModal
+        open={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        workspace={workspace}
+        analyticsReport={analyticsReport}
+        selectedBook={selectedBook}
+        studentName={authSession?.displayName || authSession?.email || 'SŌRA Student'}
+        secretsToRedact={[geminiKeyInput, authSession?.idToken ?? '', authSession?.refreshToken ?? '']}
+        latestRevisionPlan={latestRevisionPlan}
+        initialDocType={exportInitialDocType}
+      />
+
+      <AiAssistantPanel
+        open={aiPanelOpen}
+        onClose={() => setAiPanelOpen(false)}
+        lang={lang}
+        book={selectedBook}
+        aiConfig={workspace.settings.aiConfig}
+        runtimeGeminiKey={geminiKeyInput}
+        localOnlyPrivacyMode={workspace.settings.localOnlyPrivacyMode}
+        analytics={analyticsReport}
+        questions={workspace.questions}
+        onApplyRevisionPlan={(plan) => {
+          setLatestRevisionPlan(plan);
+          const created: PlannerTask[] = plan.steps.map((st, idx) => ({
+            id: `plan_${Date.now()}_${idx}`,
+            title: `${st.dayLabel}: ${st.topic}`,
+            taskType: st.taskType,
+            subjectName: selectedBook?.subjectName ?? 'General',
+            bookId: selectedBook?.id,
+            chapterNumber: st.chapterNumber,
+            dueDateMillis: Date.now() + (idx + 1) * 86_400_000,
+            estimatedMinutes: st.durationMinutes,
+            priority: st.priority,
+            completed: false
+          }));
+          setWorkspace((prev) => ({
+            ...prev,
+            tasks: [...created, ...(prev.tasks ?? [])]
+          }));
+          setBanner(`Applied ${created.length} revision task(s).`);
+        }}
+        onAddGeneratedQuestions={(qs) => {
+          setWorkspace((prev) => ({
+            ...prev,
+            questions: [...qs, ...prev.questions]
+          }));
+          setBanner(`Added ${qs.length} targeted question(s) to exam bank.`);
+        }}
+        onExportRevisionPlanPdf={(plan) => {
+          setLatestRevisionPlan(plan);
+          setAiPanelOpen(false);
+          openExportDialog('REVISION_PLAN');
+        }}
+      />
     </div>
   );
 }

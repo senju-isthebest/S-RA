@@ -65,6 +65,11 @@ export interface QuestionItem {
   options: string[];
   correctAnswer: string;
   explanation: string;
+  topic?: string;
+  attempts?: number;
+  correctCount?: number;
+  incorrectCount?: number;
+  mistakeResolved?: boolean;
 }
 
 export interface AnswerEvaluation {
@@ -87,6 +92,8 @@ export interface ExamRecord {
   totalMarks: number;
   percentage: number;
   createdAtMillis: number;
+  submittedAtMillis?: number;
+  timeSpentSeconds?: number;
   status: 'IN_PROGRESS' | 'SUBMITTED';
 }
 
@@ -100,6 +107,32 @@ export interface Flashcard {
   intervalDays: number;
   repetitions: number;
   nextReviewAtMillis: number;
+  lastRating?: 'EASY' | 'GOOD' | 'HARD' | 'UNSEEN';
+  lastReviewedAtMillis?: number;
+}
+
+export interface FocusSession {
+  id: string;
+  subjectName: string;
+  bookId?: string;
+  chapterNumber?: number;
+  durationMinutes: number;
+  goalText?: string;
+  completedAtMillis: number;
+}
+
+export interface PlannerTask {
+  id: string;
+  title: string;
+  taskType: string;
+  subjectName: string;
+  bookId?: string;
+  chapterNumber?: number;
+  dueDateMillis: number;
+  estimatedMinutes: number;
+  priority: string;
+  completed: boolean;
+  completedAtMillis?: number;
 }
 
 export interface StudyNote {
@@ -181,5 +214,7 @@ export interface SoraWorkspaceState {
   flashcards: Flashcard[];
   exams: ExamRecord[];
   notes: StudyNote[];
+  focusSessions?: FocusSession[];
+  tasks?: PlannerTask[];
   settings: UserSettings;
 }

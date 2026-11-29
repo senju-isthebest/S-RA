@@ -6,10 +6,13 @@ import com.example.core.AppLanguage
 import com.example.core.EncryptedSecretBox
 import com.example.core.InputValidator
 import com.example.core.SoraSettings
+import com.example.data.model.Book
 import com.example.data.model.UserProfile
 import com.example.data.sync.SyncState
 import com.example.data.sync.SyncStatus
+import com.example.ui.IngestionProgressState
 import com.example.ui.screens.AccountSecuritySheet
+import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.SyncCenterDialog
 import com.example.ui.theme.SoraTheme
 import org.junit.Assert.*
@@ -126,5 +129,47 @@ class SecurityAndAccountTest {
         composeRule.onNodeWithTag("delete_account_confirm_input").performTextReplacement("DELETE")
         composeRule.onNodeWithTag("confirm_delete_account_button").assertIsEnabled().performClick()
         assertTrue(deleteConfirmed)
+    }
+
+    @Test
+    fun `library screen requires confirmation dialog before deleting a textbook`() {
+        var deletedId: String? = null
+        val book = Book(
+            id = "bk_1",
+            title = "Linear Algebra",
+            subjectName = "Mathematics",
+            semester = "Fall 2026",
+            sourceType = "PDF",
+            totalPages = 120L,
+            extractionStatus = "COMPLETE"
+        )
+        composeRule.setContent {
+            SoraTheme {
+                LibraryScreen(
+                    books = listOf(book),
+                    subjects = emptyList(),
+                    ingestionProgress = IngestionProgressState(),
+                    onUploadClick = {},
+                    onOpenBook = {},
+                    onRetryFailedPages = {},
+                    onRenameBook = { _, _ -> },
+                    onArchiveBook = {},
+                    onDeleteBook = { deletedId = it },
+                    onCreateSubject = { _, _, _, _ -> }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("book_options_button_bk_1").performClick()
+        composeRule.onNodeWithTag("book_menu_delete_bk_1").performClick()
+        assertNull("Delete should not execute before dialog confirmation", deletedId)
+
+        composeRule.onNodeWithTag("cancel_delete_book_button").performClick()
+        assertNull(deletedId)
+
+        composeRule.onNodeWithTag("book_options_button_bk_1").performClick()
+        composeRule.onNodeWithTag("book_menu_delete_bk_1").performClick()
+        composeRule.onNodeWithTag("confirm_delete_book_button").performClick()
+        assertEquals("bk_1", deletedId)
     }
 }

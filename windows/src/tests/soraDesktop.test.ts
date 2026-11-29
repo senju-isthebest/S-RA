@@ -6,7 +6,9 @@ import { test } from 'node:test';
 import { FirebaseDesktopClient, DesktopFirebaseError } from '../main/firebaseSyncClient.js';
 import {
   validateAskBookArgs,
+  validateAuthCredentials,
   validateEvaluateAnswerArgs,
+  validateNoteInput,
   validateSecretKeyName,
   validateWorkspaceStateInput
 } from '../main/ipcValidators.js';
@@ -320,4 +322,48 @@ test('ConflictResolver, queue retries, SSRF guards, header-only Gemini key, and 
       ),
     /Local-Only Privacy Mode/
   );
+});
+
+test('DesktopVaultStore isolates workspaces per UID, IPC validators sanitize malformed entries, and fd-* HTTPS hosts are permitted', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sora-win-uid-test-'));
+  try {
+    const vault = new DesktopVaultStore(dir);
+    const wsA = { ...vault.loadWorkspace('uid_A'), books: [buildDesktopBook('Account A', 'Chem', 'Chapter 1 Atoms').book] };
+    const wsB = { ...vault.loadWorkspace('uid_B'), books: [buildDesktopBook('Account B', 'Bio', 'Chapter 1 Cells').book] };
+    vault.saveWorkspace(wsA, 'uid_A');
+    vault.saveWorkspace(wsB, 'uid_B');
+
+    assert.deepEqual(vault.loadWorkspace('uid_A').books.map((b) => b.title), ['Account A']);
+    assert.deepEqual(vault.loadWorkspace('uid_B').books.map((b) => b.title), ['Account B']);
+    assert.equal(vault.loadWorkspace('guest').books.length, 0);
+
+    vault.clearAccountData('uid_A');
+    assert.equal(vault.loadWorkspace('uid_A').books.length, 0);
+    assert.deepEqual(vault.loadWorkspace('uid_B').books.map((b) => b.title), ['Account B']);
+
+    const sanitized = validateWorkspaceStateInput({
+      language: 'en',
+      localOnlyPrivacyMode: false,
+      aiConfig: { strategy: 'AUTO', geminiApiKey: 'shouldBeDropped' },
+      books: [null, { id: 'b1', totalPages: 2, currentPage: 999, bookmarkedPages: [1, 999], pages: [] }],
+      questions: [],
+      flashcards: [],
+      notes: []
+    });
+    assert.equal(sanitized.books.length, 1);
+    assert.equal(sanitized.books[0].currentPage, 2);
+    assert.deepEqual(sanitized.books[0].bookmarkedPages, [1]);
+    assert.equal('geminiApiKey' in sanitized.aiConfig, false);
+
+    assert.throws(() => validateAuthCredentials('not-an-email', 'short'), /Invalid email/);
+    assert.throws(() => validateAuthCredentials('ok@edu.org', '123'), /Password must be/);
+    const validNote = validateNoteInput({ id: 'n1', title: 'Optics', contentMarkdown: 'Snell' });
+    assert.equal(validNote.title, 'Optics');
+
+    assert.equal(validateOllamaEndpoint('https://fd-ollama.example.com').valid, true);
+    assert.equal(validateOllamaEndpoint('https://[fd00::1]:11434').valid, false);
+    assert.equal(validateOllamaEndpoint('https://[fe80::1]:11434').valid, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

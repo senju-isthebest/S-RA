@@ -17,6 +17,8 @@ interface SoraDesktopBridge {
   authDeleteAccount(confirmText: string): Promise<boolean>;
   retryDeadLetters(): Promise<number>;
   syncNow(): Promise<{ status: string; pendingCount: number; deadLetterCount?: number; lastError?: string }>;
+  upsertNote(note: DesktopStudyNote): Promise<boolean>;
+  deleteNote(noteId: string): Promise<boolean>;
 }
 
 interface DesktopBook {
@@ -40,9 +42,31 @@ interface DesktopQuestion {
   marks: number;
 }
 
+interface DesktopFlashcard {
+  id: string;
+  bookId: string;
+  chapterNumber: number;
+  front: string;
+  back: string;
+  easeFactor: number;
+  intervalDays: number;
+  repetitions: number;
+  nextReviewAtMillis: number;
+}
+
+interface DesktopStudyNote {
+  id: string;
+  bookId: string;
+  linkedPage: number;
+  title: string;
+  contentMarkdown: string;
+  updatedAtMillis: number;
+}
+
 interface DesktopRendererState {
   language: 'en' | 'ar';
   localOnlyPrivacyMode: boolean;
+  settingsUpdatedAtMillis?: number;
   aiConfig: {
     strategy: string;
     ollamaEndpoint: string;
@@ -53,7 +77,8 @@ interface DesktopRendererState {
   };
   books: DesktopBook[];
   questions: DesktopQuestion[];
-  notes: Array<{ id: string; title: string; contentMarkdown: string }>;
+  flashcards: DesktopFlashcard[];
+  notes: DesktopStudyNote[];
 }
 
 interface Window {
@@ -64,6 +89,7 @@ let activeTab = 'library';
 let state: DesktopRendererState = {
   language: 'en',
   localOnlyPrivacyMode: false,
+  settingsUpdatedAtMillis: 0,
   aiConfig: {
     strategy: 'AUTO',
     ollamaEndpoint: 'http://127.0.0.1:11434',
@@ -74,12 +100,17 @@ let state: DesktopRendererState = {
   },
   books: [],
   questions: [],
+  flashcards: [],
   notes: []
 };
 let selectedBookId = '';
 let qaOutput = '';
 let statusBanner = '';
 let syncOutput = 'IDLE';
+let pendingDeleteBookId: string | null = null;
+let cardIdx = 0;
+let cardFlipped = false;
+let isBusy = false;
 let authInfo = { configured: false, signedIn: false, uid: '', email: '', displayName: '' };
 
 function applyDir(): void {
@@ -92,6 +123,30 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className 
   if (text) node.textContent = text;
   if (className) node.className = className;
   return node;
+}
+
+function applySm2Rating(card: DesktopFlashcard, rating: 'HARD' | 'MEDIUM' | 'EASY'): DesktopFlashcard {
+  const q = rating === 'HARD' ? 2 : rating === 'MEDIUM' ? 4 : 5;
+  let ease = card.easeFactor + (0.1 - (5 - q) * (0.08 + (5 - q) * 0.02));
+  if (ease < 1.3) ease = 1.3;
+  let reps = card.repetitions;
+  let intervalDays = card.intervalDays;
+  if (q < 3) {
+    reps = 0;
+    intervalDays = 1;
+  } else {
+    if (reps === 0) intervalDays = 1;
+    else if (reps === 1) intervalDays = 6;
+    else intervalDays = Math.max(1, Math.round(intervalDays * ease));
+    reps += 1;
+  }
+  return {
+    ...card,
+    easeFactor: Number(ease.toFixed(2)),
+    intervalDays,
+    repetitions: reps,
+    nextReviewAtMillis: Date.now() + intervalDays * 86_400_000
+  };
 }
 
 function render(): void {
@@ -111,15 +166,19 @@ function render(): void {
   );
 
   const controls = el('div', '', 'tabs');
-  const enBtn = el('button', 'EN', state.language === 'en' ? 'active' : '');
+  const enBtn = el('button', 'EN', state.language === 'en' ? 'active' : '') as HTMLButtonElement;
+  enBtn.disabled = isBusy;
   enBtn.onclick = async () => {
     state.language = 'en';
+    state.settingsUpdatedAtMillis = Date.now();
     await window.soraDesktop?.saveState(state);
     render();
   };
-  const arBtn = el('button', 'عربي', state.language === 'ar' ? 'active' : '');
+  const arBtn = el('button', 'عربي', state.language === 'ar' ? 'active' : '') as HTMLButtonElement;
+  arBtn.disabled = isBusy;
   arBtn.onclick = async () => {
     state.language = 'ar';
+    state.settingsUpdatedAtMillis = Date.now();
     await window.soraDesktop?.saveState(state);
     render();
   };
@@ -131,6 +190,7 @@ function render(): void {
     ['library', isAr ? 'المكتبة' : 'Library'],
     ['reader', isAr ? 'القارئ والأسئلة' : 'Reader & Q&A'],
     ['exams', isAr ? 'الاختبارات' : 'Exam Engine'],
+    ['flashcards', isAr ? 'البطاقات والملاحظات' : 'Flashcards & Notes'],
     ['security', isAr ? 'المزامنة والأمان' : 'Sync & Security']
   ];
   navItems.forEach(([id, label]) => {
@@ -146,24 +206,29 @@ function render(): void {
   const currentBook = state.books.find((b) => b.id === selectedBookId) ?? state.books[0];
 
   if (statusBanner) {
-    const bannerEl = el('div', statusBanner, 'passage');
-    body.append(bannerEl);
+    body.append(el('div', statusBanner, 'passage'));
   }
 
   if (activeTab === 'library') {
-    const openBtn = el('button', isAr ? 'فتح ملف كتاب (.txt / .md / .pdf)' : 'Open Textbook File (.txt / .md / .pdf)', 'primary');
+    const openBtn = el('button', isAr ? 'فتح ملف كتاب (.txt / .md / .pdf)' : 'Open Textbook File (.txt / .md / .pdf)', 'primary') as HTMLButtonElement;
+    openBtn.disabled = isBusy;
     openBtn.onclick = async () => {
-      const res = await window.soraDesktop?.openBookFile();
-      if (res?.error) {
-        statusBanner = res.error;
-        render();
-        return;
-      }
-      if (res?.book) {
-        statusBanner = '';
-        state = (await window.soraDesktop?.loadState()) ?? state;
-        selectedBookId = res.book.id;
-        activeTab = 'reader';
+      isBusy = true;
+      render();
+      try {
+        const res = await window.soraDesktop?.openBookFile();
+        if (res?.error) {
+          statusBanner = res.error;
+          return;
+        }
+        if (res?.book) {
+          statusBanner = '';
+          state = (await window.soraDesktop?.loadState()) ?? state;
+          selectedBookId = res.book.id;
+          activeTab = 'reader';
+        }
+      } finally {
+        isBusy = false;
         render();
       }
     };
@@ -176,14 +241,37 @@ function render(): void {
         activeTab = 'reader';
         render();
       };
-      const delBtn = el('button', isAr ? 'حذف الكتاب' : 'Delete');
-      delBtn.onclick = async () => {
-        await window.soraDesktop?.deleteBook(b.id);
-        state = (await window.soraDesktop?.loadState()) ?? state;
-        if (selectedBookId === b.id) selectedBookId = state.books[0]?.id ?? '';
-        render();
-      };
-      row.append(btn, delBtn);
+      row.append(btn);
+      if (pendingDeleteBookId === b.id) {
+        const confirmBtn = el('button', isAr ? 'تأكيد الحذف' : 'Confirm Delete', 'primary') as HTMLButtonElement;
+        confirmBtn.disabled = isBusy;
+        confirmBtn.onclick = async () => {
+          isBusy = true;
+          pendingDeleteBookId = null;
+          render();
+          try {
+            await window.soraDesktop?.deleteBook(b.id);
+            state = (await window.soraDesktop?.loadState()) ?? state;
+            if (selectedBookId === b.id) selectedBookId = state.books[0]?.id ?? '';
+          } finally {
+            isBusy = false;
+            render();
+          }
+        };
+        const cancelBtn = el('button', isAr ? 'إلغاء' : 'Cancel');
+        cancelBtn.onclick = () => {
+          pendingDeleteBookId = null;
+          render();
+        };
+        row.append(confirmBtn, cancelBtn);
+      } else {
+        const delBtn = el('button', isAr ? 'حذف الكتاب' : 'Delete');
+        delBtn.onclick = () => {
+          pendingDeleteBookId = b.id;
+          render();
+        };
+        row.append(delBtn);
+      }
       body.append(row);
     });
   } else if (activeTab === 'reader') {
@@ -191,30 +279,82 @@ function render(): void {
       body.append(el('p', isAr ? 'قم باستيراد كتاب من المكتبة أولاً.' : 'Import a textbook in Library first.', 'muted'));
     } else {
       body.append(el('h3', `${currentBook.title} — p.${currentBook.currentPage}/${currentBook.totalPages}`));
+      const pager = el('div', '', 'tabs');
+      const prevBtn = el('button', isAr ? 'السابق' : 'Prev') as HTMLButtonElement;
+      prevBtn.disabled = currentBook.currentPage <= 1 || isBusy;
+      prevBtn.onclick = async () => {
+        currentBook.currentPage = Math.max(1, currentBook.currentPage - 1);
+        await window.soraDesktop?.saveState(state);
+        render();
+      };
+      const nextBtn = el('button', isAr ? 'التالي' : 'Next') as HTMLButtonElement;
+      nextBtn.disabled = currentBook.currentPage >= currentBook.totalPages || isBusy;
+      nextBtn.onclick = async () => {
+        currentBook.currentPage = Math.min(currentBook.totalPages, currentBook.currentPage + 1);
+        await window.soraDesktop?.saveState(state);
+        render();
+      };
+      const isBookmarked = currentBook.bookmarkedPages.includes(currentBook.currentPage);
+      const bmBtn = el('button', isBookmarked ? (isAr ? 'صفحة محفوظة' : 'Bookmarked') : (isAr ? 'حفظ علامة' : 'Bookmark Page'));
+      bmBtn.onclick = async () => {
+        if (isBookmarked) {
+          currentBook.bookmarkedPages = currentBook.bookmarkedPages.filter((p) => p !== currentBook.currentPage);
+        } else {
+          currentBook.bookmarkedPages = [...currentBook.bookmarkedPages, currentBook.currentPage].sort((a, c) => a - c);
+        }
+        await window.soraDesktop?.saveState(state);
+        render();
+      };
+      pager.append(prevBtn, nextBtn, bmBtn);
+      body.append(pager);
+
       const pageObj = currentBook.pages[currentBook.currentPage - 1];
       body.append(el('p', pageObj?.text ?? ''));
 
-      const analyzeBtn = el('button', isAr ? 'تحليل الفصول بالذكاء' : 'Analyze Chapters (AI)');
+      const analyzeBtn = el('button', isAr ? 'تحليل الفصول بالذكاء' : 'Analyze Chapters (AI)') as HTMLButtonElement;
+      analyzeBtn.disabled = isBusy;
       analyzeBtn.onclick = async () => {
+        isBusy = true;
+        render();
         try {
           await window.soraDesktop?.analyzeChapters(currentBook.id);
           state = (await window.soraDesktop?.loadState()) ?? state;
           statusBanner = isAr ? 'تم تحليل الفصول.' : 'Chapters analyzed.';
         } catch (err) {
           statusBanner = err instanceof Error ? err.message : 'Analysis failed';
+        } finally {
+          isBusy = false;
+          render();
         }
-        render();
       };
       body.append(analyzeBtn);
+
+      if (currentBook.chapters.some((c) => c.summary)) {
+        const chWrap = el('div');
+        currentBook.chapters.forEach((ch) => {
+          if (ch.summary) {
+            const cEl = el('div', '', 'passage');
+            cEl.append(el('strong', `Ch.${ch.chapterNumber}: ${ch.title}`), el('p', ch.summary, 'muted'));
+            chWrap.append(cEl);
+          }
+        });
+        body.append(chWrap);
+      }
 
       const qInput = el('textarea') as HTMLTextAreaElement;
       qInput.rows = 3;
       qInput.placeholder = isAr ? 'اسأل عبر كامل الكتاب...' : 'Ask across the whole textbook...';
-      const askBtn = el('button', isAr ? 'اسأل الكتاب' : 'Ask Whole Book', 'primary');
+      const askBtn = el('button', isAr ? 'اسأل الكتاب' : 'Ask Whole Book', 'primary') as HTMLButtonElement;
+      askBtn.disabled = isBusy;
       askBtn.onclick = async () => {
-        const res = await window.soraDesktop?.askBook(currentBook.id, qInput.value);
-        if (res) {
-          qaOutput = res.answer;
+        if (!qInput.value.trim()) return;
+        isBusy = true;
+        render();
+        try {
+          const res = await window.soraDesktop?.askBook(currentBook.id, qInput.value);
+          if (res) qaOutput = res.answer;
+        } finally {
+          isBusy = false;
           render();
         }
       };
@@ -240,19 +380,169 @@ function render(): void {
         body.append(card);
       });
     }
+  } else if (activeTab === 'flashcards') {
+    const grid = el('div', '', 'grid');
+
+    // Flashcards section
+    const fcPanel = el('div', '', 'card');
+    fcPanel.append(el('h3', isAr ? 'البطاقات التعليمية (SM-2)' : 'Flashcards (SM-2)'));
+    const cards = (state.flashcards ?? []).filter((c) => !currentBook || c.bookId === currentBook.id);
+    if (cards.length === 0) {
+      fcPanel.append(el('p', isAr ? 'لا توجد بطاقات بعد.' : 'No flashcards yet.', 'muted'));
+    } else {
+      const currentCard = cards[cardIdx % cards.length];
+      const cardBox = el('div', '', 'passage');
+      cardBox.append(
+        el('div', `Ch.${currentCard.chapterNumber} • ${currentCard.intervalDays}d`, 'muted'),
+        el('h4', cardFlipped ? currentCard.back : currentCard.front)
+      );
+      const fcBtns = el('div', '', 'tabs');
+      const flipBtn = el('button', isAr ? 'قلب البطاقة' : 'Flip Card');
+      flipBtn.onclick = () => {
+        cardFlipped = !cardFlipped;
+        render();
+      };
+      fcBtns.append(flipBtn);
+      (['HARD', 'MEDIUM', 'EASY'] as const).forEach((rating) => {
+        const rb = el(
+          'button',
+          rating === 'HARD' ? (isAr ? 'صعب' : 'Hard') : rating === 'MEDIUM' ? (isAr ? 'متوسط' : 'Medium') : (isAr ? 'سهل' : 'Easy'),
+          'primary'
+        );
+        rb.onclick = async () => {
+          const updated = applySm2Rating(currentCard, rating);
+          state.flashcards = state.flashcards.map((c) => (c.id === updated.id ? updated : c));
+          cardFlipped = false;
+          cardIdx += 1;
+          await window.soraDesktop?.saveState(state);
+          render();
+        };
+        fcBtns.append(rb);
+      });
+      fcPanel.append(cardBox, fcBtns);
+    }
+    const newFront = el('input') as HTMLInputElement;
+    newFront.placeholder = isAr ? 'وجه البطاقة...' : 'Flashcard front (term/prompt)';
+    const newBack = el('input') as HTMLInputElement;
+    newBack.placeholder = isAr ? 'ظهر البطاقة...' : 'Flashcard back (answer/formula)';
+    const addCardBtn = el('button', isAr ? 'إضافة بطاقة' : 'Add Flashcard');
+    addCardBtn.onclick = async () => {
+      if (!newFront.value.trim() || !newBack.value.trim()) return;
+      const newCard: DesktopFlashcard = {
+        id: `fc_${Date.now()}`,
+        bookId: currentBook?.id ?? 'general',
+        chapterNumber: 1,
+        front: newFront.value.trim(),
+        back: newBack.value.trim(),
+        easeFactor: 2.5,
+        intervalDays: 1,
+        repetitions: 0,
+        nextReviewAtMillis: Date.now()
+      };
+      state.flashcards = [newCard, ...(state.flashcards ?? [])];
+      await window.soraDesktop?.saveState(state);
+      render();
+    };
+    fcPanel.append(newFront, newBack, addCardBtn);
+
+    // Notes section
+    const notesPanel = el('div', '', 'card');
+    notesPanel.append(el('h3', isAr ? 'الملاحظات الدراسية' : 'Study Notes'));
+    const noteTitleIn = el('input') as HTMLInputElement;
+    noteTitleIn.placeholder = isAr ? 'عنوان الملاحظة...' : 'Note title';
+    const noteBodyIn = el('textarea') as HTMLTextAreaElement;
+    noteBodyIn.rows = 3;
+    noteBodyIn.placeholder = isAr ? 'محتوى الملاحظة (Markdown)...' : 'Note content (Markdown)...';
+    const saveNoteBtn = el('button', isAr ? 'حفظ الملاحظة' : 'Save Note', 'primary') as HTMLButtonElement;
+    saveNoteBtn.disabled = isBusy;
+    saveNoteBtn.onclick = async () => {
+      if (!noteTitleIn.value.trim()) return;
+      isBusy = true;
+      render();
+      try {
+        const note: DesktopStudyNote = {
+          id: `note_${Date.now()}`,
+          bookId: currentBook?.id ?? 'general',
+          linkedPage: currentBook?.currentPage ?? 1,
+          title: noteTitleIn.value.trim(),
+          contentMarkdown: noteBodyIn.value,
+          updatedAtMillis: Date.now()
+        };
+        await window.soraDesktop?.upsertNote(note);
+        state = (await window.soraDesktop?.loadState()) ?? state;
+      } finally {
+        isBusy = false;
+        render();
+      }
+    };
+    notesPanel.append(noteTitleIn, noteBodyIn, saveNoteBtn);
+    (state.notes ?? []).forEach((n) => {
+      const nRow = el('div', '', 'passage');
+      nRow.append(el('strong', `${n.title} (p.${n.linkedPage})`), el('p', n.contentMarkdown, 'muted'));
+      const delN = el('button', isAr ? 'حذف' : 'Delete') as HTMLButtonElement;
+      delN.disabled = isBusy;
+      delN.onclick = async () => {
+        isBusy = true;
+        render();
+        try {
+          await window.soraDesktop?.deleteNote(n.id);
+          state = (await window.soraDesktop?.loadState()) ?? state;
+        } finally {
+          isBusy = false;
+          render();
+        }
+      };
+      nRow.append(delN);
+      notesPanel.append(nRow);
+    });
+
+    grid.append(fcPanel, notesPanel);
+    body.append(grid);
   } else {
     // Privacy mode toggle
     const privRow = el('label', '', 'tabs');
     const privChk = el('input') as HTMLInputElement;
     privChk.type = 'checkbox';
+    privChk.style.width = 'auto';
     privChk.checked = state.localOnlyPrivacyMode;
     privChk.onchange = async () => {
       state.localOnlyPrivacyMode = privChk.checked;
+      state.settingsUpdatedAtMillis = Date.now();
       await window.soraDesktop?.saveState(state);
       render();
     };
     privRow.append(privChk, el('span', isAr ? 'وضع الخصوصية المحلي فقط' : 'Local-Only Privacy Mode'));
     body.append(privRow);
+
+    // AI routing settings
+    const stratSel = el('select') as HTMLSelectElement;
+    ['AUTO', 'OLLAMA_FIRST', 'GEMINI_FIRST', 'OLLAMA_ONLY', 'GEMINI_ONLY'].forEach((s) => {
+      const opt = el('option', s) as HTMLOptionElement;
+      opt.value = s;
+      opt.selected = state.aiConfig.strategy === s;
+      stratSel.append(opt);
+    });
+    const epIn = el('input') as HTMLInputElement;
+    epIn.value = state.aiConfig.ollamaEndpoint;
+    epIn.placeholder = 'http://127.0.0.1:11434';
+    const olModelIn = el('input') as HTMLInputElement;
+    olModelIn.value = state.aiConfig.ollamaModel;
+    olModelIn.placeholder = 'llama3.2:3b';
+    const gemModelIn = el('input') as HTMLInputElement;
+    gemModelIn.value = state.aiConfig.geminiModel;
+    gemModelIn.placeholder = 'gemini-3-flash-preview';
+    const saveAiBtn = el('button', isAr ? 'حفظ إعدادات الذكاء' : 'Save AI Settings');
+    saveAiBtn.onclick = async () => {
+      state.aiConfig.strategy = stratSel.value;
+      state.aiConfig.ollamaEndpoint = epIn.value.trim();
+      state.aiConfig.ollamaModel = olModelIn.value.trim() || 'llama3.2:3b';
+      state.aiConfig.geminiModel = gemModelIn.value.trim() || 'gemini-3-flash-preview';
+      state.settingsUpdatedAtMillis = Date.now();
+      await window.soraDesktop?.saveState(state);
+      statusBanner = isAr ? 'تم حفظ إعدادات الذكاء.' : 'AI configuration saved.';
+      render();
+    };
+    body.append(stratSel, epIn, olModelIn, gemModelIn, saveAiBtn);
 
     // Auth controls
     if (!authInfo.configured) {
@@ -272,60 +562,100 @@ function render(): void {
       const passIn = el('input') as HTMLInputElement;
       passIn.type = 'password';
       passIn.placeholder = 'Password';
-      const inBtn = el('button', isAr ? 'تسجيل الدخول' : 'Sign In', 'primary');
+      const inBtn = el('button', isAr ? 'تسجيل الدخول' : 'Sign In', 'primary') as HTMLButtonElement;
+      inBtn.disabled = isBusy;
       inBtn.onclick = async () => {
+        isBusy = true;
+        render();
         try {
           await window.soraDesktop?.authSignIn(emailIn.value, passIn.value);
           authInfo = (await window.soraDesktop?.authStatus()) ?? authInfo;
+          state = (await window.soraDesktop?.loadState()) ?? state;
+          selectedBookId = state.books[0]?.id ?? '';
+          pendingDeleteBookId = null;
           statusBanner = `Signed in: ${authInfo.email}`;
         } catch (e) {
           statusBanner = e instanceof Error ? e.message : 'Sign-in failed';
+        } finally {
+          isBusy = false;
+          render();
         }
-        render();
       };
-      const upBtn = el('button', isAr ? 'إنشاء حساب' : 'Create Account');
+      const upBtn = el('button', isAr ? 'إنشاء حساب' : 'Create Account') as HTMLButtonElement;
+      upBtn.disabled = isBusy;
       upBtn.onclick = async () => {
+        isBusy = true;
+        render();
         try {
           await window.soraDesktop?.authSignUp(emailIn.value, passIn.value, '');
           authInfo = (await window.soraDesktop?.authStatus()) ?? authInfo;
+          state = (await window.soraDesktop?.loadState()) ?? state;
+          selectedBookId = state.books[0]?.id ?? '';
+          pendingDeleteBookId = null;
           statusBanner = `Account created: ${authInfo.email}`;
         } catch (e) {
           statusBanner = e instanceof Error ? e.message : 'Sign-up failed';
+        } finally {
+          isBusy = false;
+          render();
         }
-        render();
       };
       body.append(emailIn, passIn, inBtn, upBtn);
     } else {
       body.append(el('div', `${isAr ? 'مسجل الدخول:' : 'Signed in:'} ${authInfo.email}`));
-      const outBtn = el('button', isAr ? 'تسجيل الخروج' : 'Sign Out');
+      const outBtn = el('button', isAr ? 'تسجيل الخروج' : 'Sign Out') as HTMLButtonElement;
+      outBtn.disabled = isBusy;
       outBtn.onclick = async () => {
-        await window.soraDesktop?.authSignOut();
-        authInfo = (await window.soraDesktop?.authStatus()) ?? authInfo;
+        isBusy = true;
         render();
+        try {
+          await window.soraDesktop?.authSignOut();
+          authInfo = (await window.soraDesktop?.authStatus()) ?? authInfo;
+          state = (await window.soraDesktop?.loadState()) ?? state;
+          selectedBookId = state.books[0]?.id ?? '';
+          pendingDeleteBookId = null;
+        } finally {
+          isBusy = false;
+          render();
+        }
       };
       const delConf = el('input') as HTMLInputElement;
       delConf.placeholder = isAr ? 'اكتب DELETE لحذف الحساب' : 'Type DELETE to erase cloud account';
-      const delAccBtn = el('button', isAr ? 'حذف الحساب نهائياً' : 'Delete Cloud Account');
+      const delAccBtn = el('button', isAr ? 'حذف الحساب نهائياً' : 'Delete Cloud Account') as HTMLButtonElement;
+      delAccBtn.disabled = isBusy;
       delAccBtn.onclick = async () => {
+        isBusy = true;
+        render();
         try {
           await window.soraDesktop?.authDeleteAccount(delConf.value);
           authInfo = (await window.soraDesktop?.authStatus()) ?? authInfo;
           state = (await window.soraDesktop?.loadState()) ?? state;
+          selectedBookId = state.books[0]?.id ?? '';
+          pendingDeleteBookId = null;
           statusBanner = 'Account permanently deleted.';
         } catch (e) {
           statusBanner = e instanceof Error ? e.message : 'Delete failed';
+        } finally {
+          isBusy = false;
+          render();
         }
-        render();
       };
       body.append(outBtn, delConf, delAccBtn);
     }
 
-    const syncBtn = el('button', isAr ? 'مزامنة الآن' : 'Sync Now', 'primary');
+    const syncBtn = el('button', isAr ? 'مزامنة الآن' : 'Sync Now', 'primary') as HTMLButtonElement;
+    syncBtn.disabled = isBusy;
     syncBtn.onclick = async () => {
-      const s = await window.soraDesktop?.syncNow();
-      if (s) {
-        syncOutput = `${s.status} (${s.pendingCount})${s.lastError ? ` — ${s.lastError}` : ''}`;
-        state = (await window.soraDesktop?.loadState()) ?? state;
+      isBusy = true;
+      render();
+      try {
+        const s = await window.soraDesktop?.syncNow();
+        if (s) {
+          syncOutput = `${s.status} (${s.pendingCount})${s.lastError ? ` — ${s.lastError}` : ''}`;
+          state = (await window.soraDesktop?.loadState()) ?? state;
+        }
+      } finally {
+        isBusy = false;
         render();
       }
     };
@@ -335,11 +665,18 @@ function render(): void {
       statusBanner = `Requeued ${n ?? 0} failed sync op(s).`;
       render();
     };
-    const testOllamaBtn = el('button', isAr ? 'اختبار Ollama' : 'Test Ollama');
+    const testOllamaBtn = el('button', isAr ? 'اختبار Ollama' : 'Test Ollama') as HTMLButtonElement;
+    testOllamaBtn.disabled = isBusy;
     testOllamaBtn.onclick = async () => {
-      const r = await window.soraDesktop?.testOllama();
-      statusBanner = r?.message ?? 'Ollama test unavailable';
+      isBusy = true;
       render();
+      try {
+        const r = await window.soraDesktop?.testOllama();
+        statusBanner = r?.message ?? 'Ollama test unavailable';
+      } finally {
+        isBusy = false;
+        render();
+      }
     };
     const expBtn = el('button', isAr ? 'تصدير بيانات الدراسة JSON' : 'Export Workspace JSON (No Secrets)');
     expBtn.onclick = async () => {

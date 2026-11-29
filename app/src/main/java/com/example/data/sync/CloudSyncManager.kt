@@ -207,7 +207,7 @@ class FirestoreSyncBackend(
     }
 
     override suspend fun submitExamFields(examId: String, fields: Map<String, Any>): Result<Unit> {
-        return repository.updateExamProgress(examId, fields)
+        return repository.upsertExam(examId, fields)
     }
 }
 

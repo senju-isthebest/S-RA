@@ -5,6 +5,8 @@ import androidx.compose.ui.res.stringResource
 import com.example.R
 import com.example.data.ai.AiProviderId
 import com.example.data.ai.AiRoutingStrategy
+import com.example.data.ai.StudyAssistantAction
+import com.example.data.ai.SummaryDetailLevel
 import com.example.data.model.ExamPreset
 import com.example.data.model.QuestionType
 import com.example.data.model.TutorMode
@@ -208,3 +210,29 @@ fun localizedSubjectName(raw: String): String = when (raw) {
     "General Studies" -> stringResource(R.string.label_general_studies)
     else -> raw
 }
+
+@Composable
+fun SummaryDetailLevel.localizedLabel(): String = when (this) {
+    SummaryDetailLevel.BRIEF -> stringResource(R.string.summary_level_brief)
+    SummaryDetailLevel.STANDARD -> stringResource(R.string.summary_level_standard)
+    SummaryDetailLevel.DEEP -> stringResource(R.string.summary_level_deep)
+    SummaryDetailLevel.EXAM_REVISION -> stringResource(R.string.summary_level_exam)
+}
+
+@Composable
+fun StudyAssistantAction.localizedLabel(): String = when (this) {
+    StudyAssistantAction.QA -> stringResource(R.string.assistant_mode_qa)
+    StudyAssistantAction.EXPLAIN_CHAPTER -> stringResource(R.string.assistant_mode_explain)
+    StudyAssistantAction.SIMPLIFY_CONCEPT -> stringResource(R.string.assistant_mode_simplify)
+    StudyAssistantAction.CONFIGURABLE_SUMMARY -> stringResource(R.string.assistant_mode_summary)
+    StudyAssistantAction.PRACTICE_QUESTIONS -> stringResource(R.string.assistant_mode_practice)
+    StudyAssistantAction.TARGETED_EXAM -> stringResource(R.string.assistant_mode_targeted_exam)
+    StudyAssistantAction.MISTAKE_ANALYSIS -> stringResource(R.string.assistant_mode_mistakes)
+    StudyAssistantAction.WEAKNESS_IDENTIFICATION -> stringResource(R.string.assistant_mode_weakness)
+    StudyAssistantAction.REVISION_PLAN -> stringResource(R.string.assistant_mode_revision_plan)
+    StudyAssistantAction.FLASHCARDS -> stringResource(R.string.assistant_mode_flashcards)
+    StudyAssistantAction.COMPARE_CONCEPTS -> stringResource(R.string.assistant_mode_compare)
+    StudyAssistantAction.STEP_BY_STEP_PROBLEM -> stringResource(R.string.assistant_mode_solver)
+    StudyAssistantAction.SESSION_COACHING -> stringResource(R.string.assistant_mode_coaching)
+}
+

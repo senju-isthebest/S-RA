@@ -12,14 +12,16 @@ import {
 } from './firebaseSyncClient.js';
 import {
   validateAskBookArgs,
+  validateAuthCredentials,
   validateEntityId,
   validateEvaluateAnswerArgs,
+  validateNoteInput,
   validateSecretKeyName,
   validateSecretValue,
   validateWorkspaceStateInput
 } from './ipcValidators.js';
 import { extractPdfFromFile } from './pdfExtractor.js';
-import { DesktopVaultStore, defaultDesktopWorkspace } from './vaultStore.js';
+import { DesktopVaultStore } from './vaultStore.js';
 
 let vault: DesktopVaultStore;
 
@@ -53,12 +55,15 @@ function registerIpcHandlers(): void {
   const fbCfg = readFirebaseDesktopConfig();
   const fbClient = new FirebaseDesktopClient(fbCfg);
 
-  ipcMain.handle('sora:loadState', () => vault.loadWorkspace());
+  ipcMain.handle('sora:loadState', () => {
+    const uid = vault.loadAuthSession()?.uid;
+    return vault.loadWorkspace(uid);
+  });
 
   ipcMain.handle('sora:saveState', (_evt, nextState: unknown) => {
     const validated = validateWorkspaceStateInput(nextState);
-    const session = vault.loadAuthSession();
-    vault.saveWorkspace(validated);
+    const uid = vault.loadAuthSession()?.uid;
+    vault.saveWorkspace(validated, uid);
     vault.enqueueOperation(
       {
         id: `op_${Date.now()}`,
@@ -70,13 +75,13 @@ function registerIpcHandlers(): void {
           ollamaModel: validated.aiConfig.ollamaModel,
           geminiModel: validated.aiConfig.geminiModel,
           aiTimeoutMs: validated.aiConfig.timeoutMs,
-          clientUpdatedAtMillis: Date.now()
+          clientUpdatedAtMillis: validated.settingsUpdatedAtMillis ?? Date.now()
         }),
         createdAtMillis: Date.now(),
         attempts: 0,
         lastError: ''
       },
-      session?.uid
+      uid
     );
     return true;
   });
@@ -108,11 +113,12 @@ function registerIpcHandlers(): void {
       built = buildDesktopBook(title, 'General', decoded.slice(0, 300_000));
     }
 
-    const ws = vault.loadWorkspace();
+    const uid = session?.uid;
+    const ws = vault.loadWorkspace(uid);
     ws.books.unshift(built.book);
     ws.questions.unshift(...built.questions);
     ws.flashcards.unshift(...built.flashcards);
-    vault.saveWorkspace(ws);
+    vault.saveWorkspace(ws, uid);
     vault.enqueueOperation(
       {
         id: `op_${Date.now()}_b`,
@@ -129,20 +135,36 @@ function registerIpcHandlers(): void {
         attempts: 0,
         lastError: ''
       },
-      session?.uid
+      uid
+    );
+    vault.enqueueOperation(
+      {
+        id: `op_${Date.now()}_p`,
+        opType: 'SYNC_BOOK_PAGES',
+        entityId: built.book.id,
+        payloadJson: JSON.stringify({
+          pages: built.book.pages.slice(0, 200),
+          extractionMethod: ext === '.pdf' ? 'PDFJS_TEXT' : 'PLAIN_TEXT',
+          clientUpdatedAtMillis: Date.now()
+        }),
+        createdAtMillis: Date.now(),
+        attempts: 0,
+        lastError: ''
+      },
+      uid
     );
     return { book: built.book, error: null };
   });
 
   ipcMain.handle('sora:deleteBook', (_evt, rawBookId: unknown) => {
     const bookId = validateEntityId(rawBookId);
-    const session = vault.loadAuthSession();
-    const ws = vault.loadWorkspace();
+    const uid = vault.loadAuthSession()?.uid;
+    const ws = vault.loadWorkspace(uid);
     ws.books = ws.books.filter((b) => b.id !== bookId);
     ws.questions = ws.questions.filter((q) => q.bookId !== bookId);
     ws.flashcards = ws.flashcards.filter((c) => c.bookId !== bookId);
     ws.notes = ws.notes.filter((n) => n.bookId !== bookId);
-    vault.saveWorkspace(ws);
+    vault.saveWorkspace(ws, uid);
     vault.enqueueOperation(
       {
         id: `op_${Date.now()}_delb`,
@@ -153,14 +175,58 @@ function registerIpcHandlers(): void {
         attempts: 0,
         lastError: ''
       },
-      session?.uid
+      uid
+    );
+    return true;
+  });
+
+  ipcMain.handle('sora:upsertNote', (_evt, rawNote: unknown) => {
+    const note = validateNoteInput(rawNote);
+    const uid = vault.loadAuthSession()?.uid;
+    const ws = vault.loadWorkspace(uid);
+    const idx = ws.notes.findIndex((n) => n.id === note.id);
+    if (idx >= 0) ws.notes[idx] = note;
+    else ws.notes.unshift(note);
+    vault.saveWorkspace(ws, uid);
+    vault.enqueueOperation(
+      {
+        id: `op_${Date.now()}_note`,
+        opType: 'UPSERT_NOTE',
+        entityId: note.id,
+        payloadJson: JSON.stringify(note),
+        createdAtMillis: Date.now(),
+        attempts: 0,
+        lastError: ''
+      },
+      uid
+    );
+    return true;
+  });
+
+  ipcMain.handle('sora:deleteNote', (_evt, rawNoteId: unknown) => {
+    const noteId = validateEntityId(rawNoteId);
+    const uid = vault.loadAuthSession()?.uid;
+    const ws = vault.loadWorkspace(uid);
+    ws.notes = ws.notes.filter((n) => n.id !== noteId);
+    vault.saveWorkspace(ws, uid);
+    vault.enqueueOperation(
+      {
+        id: `op_${Date.now()}_deln`,
+        opType: 'DELETE_NOTE',
+        entityId: noteId,
+        payloadJson: JSON.stringify({ deletedAtMillis: Date.now() }),
+        createdAtMillis: Date.now(),
+        attempts: 0,
+        lastError: ''
+      },
+      uid
     );
     return true;
   });
 
   ipcMain.handle('sora:askBook', async (_evt, rawBookId: unknown, rawQuery: unknown) => {
     const { bookId, query } = validateAskBookArgs(rawBookId, rawQuery);
-    const ws = vault.loadWorkspace();
+    const ws = vault.loadWorkspace(vault.loadAuthSession()?.uid);
     const book = ws.books.find((b) => b.id === bookId);
     if (!book) return { passages: [], answer: 'Book not found.' };
     const passages = retrievePassages(query, book.pages, book.chapters, 5, 6000);
@@ -190,7 +256,8 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('sora:analyzeChapters', async (_evt, rawBookId: unknown) => {
     const bookId = validateEntityId(rawBookId);
-    const ws = vault.loadWorkspace();
+    const uid = vault.loadAuthSession()?.uid;
+    const ws = vault.loadWorkspace(uid);
     const idx = ws.books.findIndex((b) => b.id === bookId);
     if (idx < 0) throw new Error('Book not found');
     const book = ws.books[idx];
@@ -214,12 +281,12 @@ function registerIpcHandlers(): void {
       updatedChapters[i] = { ...ch, summary: res.text.slice(0, 1200) };
     }
     ws.books[idx] = { ...book, chapters: updatedChapters, lastUpdatedMillis: Date.now() };
-    vault.saveWorkspace(ws);
+    vault.saveWorkspace(ws, uid);
     return ws.books[idx];
   });
 
   ipcMain.handle('sora:testOllama', async () => {
-    const ws = vault.loadWorkspace();
+    const ws = vault.loadWorkspace(vault.loadAuthSession()?.uid);
     return testOllamaConnection(ws.aiConfig);
   });
 
@@ -241,7 +308,8 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('sora:exportJson', async () => {
-    const json = vault.exportNonSecretJson();
+    const uid = vault.loadAuthSession()?.uid;
+    const json = vault.exportNonSecretJson(uid);
     const saved = await dialog.showSaveDialog({
       defaultPath: 'sora_desktop_backup.json',
       filters: [{ name: 'JSON', extensions: ['json'] }]
@@ -265,15 +333,15 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('sora:authSignIn', async (_evt, email: unknown, password: unknown) => {
-    if (typeof email !== 'string' || typeof password !== 'string') throw new Error('Invalid credentials');
-    const session = await fbClient.signIn(email, password);
+    const creds = validateAuthCredentials(email, password);
+    const session = await fbClient.signIn(creds.email, creds.password);
     vault.saveAuthSession(session);
     return { uid: session.uid, email: session.email, displayName: session.displayName };
   });
 
   ipcMain.handle('sora:authSignUp', async (_evt, email: unknown, password: unknown, displayName: unknown) => {
-    if (typeof email !== 'string' || typeof password !== 'string') throw new Error('Invalid credentials');
-    const session = await fbClient.signUp(email, password, typeof displayName === 'string' ? displayName : '');
+    const creds = validateAuthCredentials(email, password, displayName);
+    const session = await fbClient.signUp(creds.email, creds.password, creds.displayName);
     vault.saveAuthSession(session);
     return { uid: session.uid, email: session.email, displayName: session.displayName };
   });
@@ -294,7 +362,6 @@ function registerIpcHandlers(): void {
     }
     await fbClient.deleteAccount(fresh);
     vault.clearAccountData(fresh.uid);
-    vault.saveWorkspace(defaultDesktopWorkspace());
     return true;
   });
 
@@ -304,9 +371,9 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('sora:syncNow', async () => {
-    const ws = vault.loadWorkspace();
     const session = vault.loadAuthSession();
     const uid = session?.uid;
+    const ws = vault.loadWorkspace(uid);
     const queue = vault.loadQueue(uid);
 
     if (ws.localOnlyPrivacyMode) {
@@ -362,7 +429,7 @@ function registerIpcHandlers(): void {
 
       const pulled = await fbClient.pullWorkspace(fresh);
       let conflicts = 0;
-      const mergedWs = vault.loadWorkspace();
+      const mergedWs = vault.loadWorkspace(fresh.uid);
       const bMap = new Map(mergedWs.books.map((b) => [b.id, b]));
       for (const rb of pulled.books) {
         const lb = bMap.get(rb.id);
@@ -382,7 +449,15 @@ function registerIpcHandlers(): void {
       }
       mergedWs.books = Array.from(bMap.values());
       mergedWs.notes = Array.from(nMap.values());
-      vault.saveWorkspace(mergedWs);
+      if (pulled.preferences && pulled.preferences.clientUpdatedAtMillis > (mergedWs.settingsUpdatedAtMillis ?? 0)) {
+        mergedWs.language = pulled.preferences.language;
+        mergedWs.settingsUpdatedAtMillis = pulled.preferences.clientUpdatedAtMillis;
+        mergedWs.aiConfig = {
+          ...mergedWs.aiConfig,
+          ...(pulled.preferences.aiConfig ?? {})
+        };
+      }
+      vault.saveWorkspace(mergedWs, fresh.uid);
 
       const pendingCount = activeRemaining.length + dead.length;
       const finalMeta = {

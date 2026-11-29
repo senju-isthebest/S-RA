@@ -40,6 +40,11 @@ export interface QuestionItem {
   options: string[];
   correctAnswer: string;
   explanation: string;
+  topic?: string;
+  attempts?: number;
+  correctCount?: number;
+  incorrectCount?: number;
+  mistakeResolved?: boolean;
 }
 
 export interface AnswerEvaluation {
@@ -48,6 +53,21 @@ export interface AnswerEvaluation {
   awardedMarks: number;
   feedback: string;
   gradedByAi: boolean;
+}
+
+export interface ExamRecord {
+  id: string;
+  title: string;
+  bookId: string;
+  questionIds: string[];
+  answersByQuestionId: Record<string, string>;
+  score: number;
+  totalMarks: number;
+  percentage: number;
+  createdAtMillis: number;
+  submittedAtMillis?: number;
+  timeSpentSeconds?: number;
+  status: 'IN_PROGRESS' | 'SUBMITTED';
 }
 
 export interface Flashcard {
@@ -60,6 +80,32 @@ export interface Flashcard {
   intervalDays: number;
   repetitions: number;
   nextReviewAtMillis: number;
+  lastRating?: 'EASY' | 'GOOD' | 'HARD' | 'UNSEEN';
+  lastReviewedAtMillis?: number;
+}
+
+export interface FocusSession {
+  id: string;
+  subjectName: string;
+  bookId?: string;
+  chapterNumber?: number;
+  durationMinutes: number;
+  goalText?: string;
+  completedAtMillis: number;
+}
+
+export interface PlannerTask {
+  id: string;
+  title: string;
+  taskType: string;
+  subjectName: string;
+  bookId?: string;
+  chapterNumber?: number;
+  dueDateMillis: number;
+  estimatedMinutes: number;
+  priority: string;
+  completed: boolean;
+  completedAtMillis?: number;
 }
 
 export interface StudyNote {
@@ -132,9 +178,13 @@ export interface FirebaseDesktopConfig {
 export interface DesktopWorkspaceState {
   language: AppLanguage;
   localOnlyPrivacyMode: boolean;
+  settingsUpdatedAtMillis?: number;
   aiConfig: AiProviderConfig;
   books: Book[];
   questions: QuestionItem[];
   flashcards: Flashcard[];
   notes: StudyNote[];
+  exams?: ExamRecord[];
+  focusSessions?: FocusSession[];
+  tasks?: PlannerTask[];
 }

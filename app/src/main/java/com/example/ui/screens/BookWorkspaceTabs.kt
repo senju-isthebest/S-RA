@@ -381,10 +381,11 @@ private fun ConceptTreeNodeItem(
                     modifier = Modifier.weight(1f)
                 ) {
                     if (node.children.isNotEmpty()) {
-                        IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { expanded = !expanded }, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = stringResource(R.string.cd_toggle_branch)
+                                contentDescription = stringResource(R.string.cd_toggle_branch),
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }

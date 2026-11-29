@@ -18,9 +18,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.SoraFormatters
+import com.example.data.export.ExportDocType
 import com.example.data.export.ExportManager
 import com.example.data.model.*
+import com.example.domain.AnalyticsRecommendation
+import com.example.domain.AnalyticsRecommendationCode
 import com.example.domain.StudentToolboxEngine
+import com.example.domain.StudyAnalyticsEngine
 import com.example.ui.SoraViewModel
 import com.example.ui.components.*
 import com.example.ui.theme.SoraSoftBlue
@@ -58,7 +62,9 @@ fun ToolsAnalyticsScreen(
                 flashcards = flashcards,
                 exams = exams,
                 notes = notes,
-                focusSessions = focusSessions
+                focusSessions = focusSessions,
+                aiBusyLabel = aiBusyLabel,
+                viewModel = viewModel
             )
         } else {
             StudentToolboxTab(
@@ -80,28 +86,37 @@ private fun GlobalAnalyticsTab(
     flashcards: List<Flashcard>,
     exams: List<ExamRecord>,
     notes: List<StudyNote>,
-    focusSessions: List<FocusSession>
+    focusSessions: List<FocusSession>,
+    aiBusyLabel: String?,
+    viewModel: SoraViewModel
 ) {
     val context = LocalContext.current
     val exportManager = remember { ExportManager(context) }
 
-    val attempted = remember(questions) { questions.filter { it.attempts > 0L } }
-    val accuracy = remember(attempted) {
-        if (attempted.isEmpty()) 0
-        else ((attempted.sumOf { it.correctCount }.toDouble() / attempted.sumOf { it.attempts }.toDouble().coerceAtLeast(1.0)) * 100.0).toInt()
+    val cachedChapters by viewModel.cachedChaptersByBook.collectAsState()
+    val plannerTasks by viewModel.plannerTasks.collectAsState()
+    val settings by viewModel.settings.collectAsState()
+    val assistantReply by viewModel.assistantReply.collectAsState()
+    val mistakeAnalysis by viewModel.mistakeAnalysisResult.collectAsState()
+    val revisionPlan by viewModel.revisionPlanResult.collectAsState()
+
+    val report = remember(profile, books, cachedChapters, questions, flashcards, exams, notes, plannerTasks, focusSessions) {
+        StudyAnalyticsEngine.compute(
+            profile = profile,
+            books = books,
+            chaptersByBook = cachedChapters,
+            questions = questions,
+            flashcards = flashcards,
+            exams = exams,
+            notes = notes,
+            tasks = plannerTasks,
+            focusSessions = focusSessions
+        )
     }
-    val reviewedCards = remember(flashcards) { flashcards.filter { it.lastRating != "UNSEEN" } }
-    val cardRetention = remember(reviewedCards) {
-        if (reviewedCards.isEmpty()) 0
-        else ((reviewedCards.count { it.lastRating != "HARD" }.toDouble() / reviewedCards.size) * 100.0).toInt()
-    }
-    val submittedExams = remember(exams) { exams.filter { it.status == "SUBMITTED" } }
-    val avgExamScore = remember(submittedExams) {
-        if (submittedExams.isEmpty()) 0 else submittedExams.map { it.percentage }.average().toInt()
-    }
-    val totalFocusMins = remember(focusSessions, profile) {
-        focusSessions.sumOf { it.durationMinutes.toInt() }.coerceAtLeast(profile?.weeklyStudyMinutes?.toInt() ?: 0)
-    }
+
+    var showExportDialog by remember { mutableStateOf(false) }
+    var exportInitialType by remember { mutableStateOf(ExportDocType.LEARNING_ANALYTICS) }
+    var showAssistantDialog by remember { mutableStateOf(false) }
 
     val scholarFallback = stringResource(R.string.home_scholar_fallback)
     val analyticsTitle = stringResource(R.string.analytics_title)
@@ -114,49 +129,147 @@ private fun GlobalAnalyticsTab(
         item {
             SoraSurfaceCard(accentBorder = SoraViolet, modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(analyticsTitle, style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        stringResource(R.string.analytics_formula_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = SoraSoftBlue
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        StatMiniCard(stringResource(R.string.analytics_acc), stringResource(R.string.home_percent_value, accuracy), stringResource(R.string.analytics_items_sub, attempted.size), Modifier.weight(1f))
-                        StatMiniCard(stringResource(R.string.analytics_recall), stringResource(R.string.home_percent_value, cardRetention), stringResource(R.string.analytics_cards_sub, reviewedCards.size), Modifier.weight(1f))
-                        StatMiniCard(stringResource(R.string.analytics_exams), stringResource(R.string.home_percent_value, avgExamScore), stringResource(R.string.analytics_taken_sub, submittedExams.size), Modifier.weight(1f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(analyticsTitle, style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                stringResource(R.string.analytics_formula_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = SoraSoftBlue
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = { showAssistantDialog = true },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("open_ai_assistant_button")
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.assistant_open_btn))
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        StatMiniCard(stringResource(R.string.analytics_focus), stringResource(R.string.home_minutes_short, totalFocusMins), stringResource(R.string.analytics_sessions_sub, focusSessions.size), Modifier.weight(1f))
-                        StatMiniCard(stringResource(R.string.analytics_streak), stringResource(R.string.home_streak_days, profile?.studyStreakDays ?: 0), stringResource(R.string.analytics_active_days), Modifier.weight(1f))
-                        StatMiniCard(stringResource(R.string.analytics_notes), "${notes.size}", stringResource(R.string.analytics_books_sub, books.size), Modifier.weight(1f))
+                        StatMiniCard(
+                            stringResource(R.string.analytics_overall_progress),
+                            stringResource(R.string.home_percent_value, report.overallProgressPercent),
+                            stringResource(R.string.analytics_reading_sub, report.readingCompletionPercent),
+                            Modifier.weight(1f)
+                        )
+                        StatMiniCard(
+                            stringResource(R.string.analytics_acc),
+                            if (report.hasAttemptedQuestions) stringResource(R.string.home_percent_value, report.questionAccuracyPercent) else "-",
+                            stringResource(R.string.analytics_items_sub, report.attemptedQuestionsCount),
+                            Modifier.weight(1f)
+                        )
+                        StatMiniCard(
+                            stringResource(R.string.analytics_exams),
+                            if (report.submittedExamsCount > 0) stringResource(R.string.home_percent_value, report.avgExamScorePercent) else "-",
+                            stringResource(R.string.analytics_taken_sub, report.submittedExamsCount),
+                            Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        StatMiniCard(
+                            stringResource(R.string.analytics_recall),
+                            if (report.hasReviewedFlashcards) stringResource(R.string.home_percent_value, report.flashcardRetentionPercent) else "-",
+                            stringResource(R.string.analytics_cards_sub, report.reviewedFlashcardsCount),
+                            Modifier.weight(1f)
+                        )
+                        StatMiniCard(
+                            stringResource(R.string.analytics_focus),
+                            stringResource(R.string.home_minutes_short, report.totalRecordedFocusMinutes),
+                            stringResource(R.string.analytics_sessions_sub, report.focusSessionsCount),
+                            Modifier.weight(1f)
+                        )
+                        StatMiniCard(
+                            stringResource(R.string.analytics_streak),
+                            if (report.isStreakVerifiedFromHistory) stringResource(R.string.home_streak_days, report.reliableStreakDays) else "-",
+                            if (report.isStreakVerifiedFromHistory) stringResource(R.string.analytics_verified_streak) else stringResource(R.string.analytics_no_streak_data),
+                            Modifier.weight(1f)
+                        )
                     }
                 }
             }
         }
 
-        if (books.isNotEmpty()) {
+        item {
+            SoraActivityTimelineCard(
+                dailyActivity = report.dailyActivity,
+                weeklyActivity = report.weeklyActivity,
+                hasReliableTimelineData = report.hasReliableTimelineData
+            )
+        }
+
+        item {
+            SoraExamTrendCard(examHistory = report.examHistory)
+        }
+
+        item {
+            SoraPeriodComparisonCard(comparison = report.periodComparison)
+        }
+
+        if (report.subjectProgress.isNotEmpty()) {
             item {
                 SoraSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.analytics_by_book), style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.height(10.dp))
-                    SoraBarChart(entries = books.map { it.title.take(22) to it.masteryScore.toFloat() })
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.analytics_subject_progress_title), style = MaterialTheme.typography.titleSmall)
+                        SoraBarChart(
+                            entries = report.subjectProgress.map {
+                                localizedSubjectName(it.subjectName).take(20) to it.avgMasteryPercent.coerceAtLeast(it.readingProgressPercent).toFloat()
+                            },
+                            maxValue = 100f
+                        )
+                    }
                 }
             }
         }
 
-        val weakTopics = questions.filter { !it.hidden && it.incorrectCount > 0L && !it.mistakeResolved }
-            .groupBy { it.topic.ifBlank { "Ch.${it.chapterNumber}" } }
-            .entries.sortedByDescending { it.value.size }.take(6)
-        if (weakTopics.isNotEmpty()) {
+        if (report.chapterProgress.isNotEmpty()) {
             item {
                 SoraSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.analytics_mistakes_topic), style = MaterialTheme.typography.titleSmall)
-                    Spacer(Modifier.height(10.dp))
-                    SoraBarChart(
-                        entries = weakTopics.map { it.key to it.value.size.toFloat() },
-                        maxValue = weakTopics.maxOf { it.value.size }.toFloat().coerceAtLeast(5f),
-                        barColor = MaterialTheme.colorScheme.error
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.analytics_chapter_progress_title), style = MaterialTheme.typography.titleSmall)
+                        report.chapterProgress.take(8).forEach { cp ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "${cp.bookTitle.take(14)} • Ch.${cp.chapterNumber}: ${cp.chapterTitle.take(18)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                SoraStatusBadge(
+                                    text = "${cp.masteryScore}%",
+                                    color = if (cp.masteryScore >= 75) SoraSuccess else if (cp.masteryScore >= 40) SoraWarning else MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            SoraTopicsBreakdownCard(
+                weakTopics = report.weakTopics,
+                strongTopics = report.strongTopics
+            )
+        }
+
+        if (report.recommendations.isNotEmpty()) {
+            item {
+                SoraSurfaceCard(accentBorder = SoraSoftBlue, modifier = Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.analytics_recs_title), style = MaterialTheme.typography.titleSmall)
+                        report.recommendations.forEach { rec ->
+                            Text("• ${localizedRecommendationText(rec)}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
             }
         }
@@ -169,37 +282,79 @@ private fun GlobalAnalyticsTab(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
                             onClick = {
-                                val report = buildString {
-                                    append("Accuracy: $accuracy% | Recall: $cardRetention% | Avg Exam: $avgExamScore%\n")
-                                    append("Focus: ${totalFocusMins}m | Streak: ${profile?.studyStreakDays ?: 0}d\n\n")
-                                    books.forEach { append("- ${it.title} (${it.subjectName}): ${it.masteryScore}%\n") }
-                                    append("\n")
-                                    notes.forEach { append("### ${it.title}\n${it.contentMarkdown}\n\n") }
-                                }
-                                exportManager.sharePdf(analyticsTitle, profile?.displayName ?: scholarFallback, report)
+                                exportInitialType = ExportDocType.LEARNING_ANALYTICS
+                                showExportDialog = true
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("open_export_center_button")
                         ) {
-                            Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.action_export_pdf))
+                            Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.export_open_center_btn))
                         }
                         OutlinedButton(
                             onClick = {
-                                val summary = "Accuracy: $accuracy% | Recall: $cardRetention% | Avg Exam: $avgExamScore% | Focus: ${totalFocusMins}m"
-                                exportManager.printStudyMaterial(analyticsTitle, profile?.displayName ?: scholarFallback, summary)
+                                exportInitialType = ExportDocType.STUDY_PROGRESS_REPORT
+                                showExportDialog = true
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("export_progress_report_button")
                         ) {
-                            Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.action_print))
+                            Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(stringResource(R.string.export_type_progress))
                         }
                     }
                 }
             }
         }
     }
+
+    if (showExportDialog) {
+        PdfExportPreviewDialog(
+            initialDocType = exportInitialType,
+            studentName = profile?.displayName ?: scholarFallback,
+            language = settings.appLanguage,
+            books = books,
+            chaptersByBook = cachedChapters,
+            notes = notes,
+            questions = questions,
+            flashcards = flashcards,
+            exams = exams,
+            analyticsReport = report,
+            revisionPlan = revisionPlan,
+            secretsToRedact = viewModel.buildExportSecretsList(),
+            onDismiss = { showExportDialog = false }
+        )
+    }
+
+    if (showAssistantDialog) {
+        AiStudyAssistantDialog(
+            books = books,
+            chaptersByBook = cachedChapters,
+            aiBusyLabel = aiBusyLabel,
+            assistantReply = assistantReply,
+            mistakeAnalysis = mistakeAnalysis,
+            revisionPlan = revisionPlan,
+            viewModel = viewModel,
+            onExportRevisionPlanPdf = {
+                showAssistantDialog = false
+                exportInitialType = ExportDocType.REVISION_PLAN
+                showExportDialog = true
+            },
+            onDismiss = { showAssistantDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun localizedRecommendationText(rec: AnalyticsRecommendation): String = when (rec.code) {
+    AnalyticsRecommendationCode.START_FIRST_BOOK -> stringResource(R.string.rec_start_first_book)
+    AnalyticsRecommendationCode.LOG_TIMED_STUDY -> stringResource(R.string.rec_log_timed_study)
+    AnalyticsRecommendationCode.REVIEW_WEAK_TOPICS -> stringResource(R.string.rec_review_weak_topics, rec.primaryArg, rec.secondaryCount)
+    AnalyticsRecommendationCode.DUE_FLASHCARDS -> stringResource(R.string.rec_due_flashcards, rec.secondaryCount)
+    AnalyticsRecommendationCode.OVERDUE_TASKS -> stringResource(R.string.rec_overdue_tasks, rec.secondaryCount)
+    AnalyticsRecommendationCode.INCOMPLETE_CHAPTERS -> stringResource(R.string.rec_incomplete_chapters, rec.secondaryCount, rec.primaryArg)
+    AnalyticsRecommendationCode.EXAM_SCORE_DROP -> stringResource(R.string.rec_exam_score_drop, rec.secondaryCount)
+    AnalyticsRecommendationCode.MAINTAIN_MOMENTUM -> stringResource(R.string.rec_maintain_momentum, rec.secondaryCount)
 }
 
 @Composable
@@ -437,8 +592,8 @@ private fun GradeCalculatorCard() {
                 scores.forEachIndexed { i, (sc, wt) ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(stringResource(R.string.grade_item_row, i + 1, sc.toString(), wt.toString()), style = MaterialTheme.typography.bodySmall)
-                        IconButton(onClick = { scores = scores.filterIndexed { idx, _ -> idx != i } }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_remove_item), modifier = Modifier.size(16.dp))
+                        IconButton(onClick = { scores = scores.filterIndexed { idx, _ -> idx != i } }, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.cd_remove_item), modifier = Modifier.size(18.dp))
                         }
                     }
                 }

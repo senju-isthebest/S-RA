@@ -409,4 +409,30 @@ describe('SŌRA Web PWA', () => {
     expect(swSource).toContain("url.searchParams.has('token')");
     expect(swSource).toContain('MAX_STATIC_ENTRIES');
   });
+
+  it('isolates saved workspaces per signed-in UID and allows valid HTTPS domains starting with fd/fc/fe8', () => {
+    const localBackend = createMemoryStorage();
+    const sessionBackend = createMemoryStorage();
+    const scopedStore = new OfflineWorkspaceStore(localBackend, sessionBackend);
+
+    const stateA = defaultWorkspaceState();
+    stateA.books = [parseUploadedTextBook('Account A Book', 'Math', 'Chapter 1 Algebra').book];
+    scopedStore.saveWorkspace(stateA, 'uid_A');
+
+    const stateB = defaultWorkspaceState();
+    stateB.books = [parseUploadedTextBook('Account B Book', 'Physics', 'Chapter 1 Optics').book];
+    scopedStore.saveWorkspace(stateB, 'uid_B');
+
+    expect(scopedStore.loadWorkspace('uid_A').books.map((b) => b.title)).toEqual(['Account A Book']);
+    expect(scopedStore.loadWorkspace('uid_B').books.map((b) => b.title)).toEqual(['Account B Book']);
+    expect(scopedStore.loadWorkspace('guest').books).toHaveLength(0);
+
+    scopedStore.clearAll('uid_A');
+    expect(scopedStore.loadWorkspace('uid_A').books).toHaveLength(0);
+    expect(scopedStore.loadWorkspace('uid_B').books.map((b) => b.title)).toEqual(['Account B Book']);
+
+    expect(validateOllamaEndpoint('https://fd-ollama.example.com').valid).toBe(true);
+    expect(validateOllamaEndpoint('https://[fd00::1]:11434').valid).toBe(false);
+    expect(validateOllamaEndpoint('https://[fe80::1]:11434').valid).toBe(false);
+  });
 });
