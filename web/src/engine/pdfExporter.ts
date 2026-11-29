@@ -406,7 +406,7 @@ export const WebExportFactory = {
               pairs: [
                 [ar ? 'التقدم العام' : 'Overall Progress', `${report.overallProgressPercent}%`],
                 [ar ? 'إنجاز القراءة' : 'Reading Completion', `${report.readingCompletionPercent}% (${report.totalPagesRead}/${report.totalPagesCount})`],
-                [ar ? 'الفصول الملخصة' : 'Chapters Synthesized', `${report.chaptersSummarizedCount}/${report.totalChaptersCount}`],
+                [ar ? 'الفصول الملخصة' : 'Chapters Synthesized', `${report.chaptersSummarizedCount}/${report.chaptersTotalCount}`],
                 [ar ? 'السلسلة الموثقة' : 'Verified Streak', report.isStreakVerifiedFromHistory ? `${report.reliableStreakDays}d` : '-']
               ]
             }
