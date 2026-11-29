@@ -1,5 +1,6 @@
 package com.example.domain
 
+import com.example.core.InputValidator
 import com.example.data.ai.AiAnswerGrade
 import com.example.data.ai.BookPassageRetriever
 import com.example.data.ai.JsonObj
@@ -427,8 +428,13 @@ object ExamEngine {
 /**
  * Local offline JSON cache for ExamRecords so students can take, submit, and review exams offline.
  */
-class OfflineExamCache(filesDir: File) {
-    private val dir = File(filesDir, "exams").apply { mkdirs() }
+class OfflineExamCache(filesDir: File, uid: String = "") {
+    private val folderName = if (uid.isBlank()) {
+        "exams"
+    } else {
+        "exams_${InputValidator.sanitizeFileName(uid, "user")}"
+    }
+    private val dir = File(filesDir, folderName).apply { mkdirs() }
 
     fun saveExam(exam: ExamRecord) {
         if (exam.id.isBlank()) return

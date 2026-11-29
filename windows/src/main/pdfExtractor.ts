@@ -31,20 +31,28 @@ function formatTextItems(items: Array<TextItemLike | Record<string, unknown>>): 
     .filter((i) => typeof i.str === 'string' && i.str.length > 0);
   if (positioned.length === 0) return '';
 
-  const lines: Array<{ y: number; strs: string[] }> = [];
+  const lines: Array<{ y: number; entries: Array<{ x: number; str: string }> }> = [];
   for (const item of positioned) {
     const tr = Array.isArray(item.transform) && item.transform.length >= 6 ? item.transform : [1, 0, 0, 1, 0, 0];
+    const x = Number(tr[4] ?? 0);
     const y = Number(tr[5] ?? 0);
     let line = lines.find((l) => Math.abs(l.y - y) <= 3.5);
     if (!line) {
-      line = { y, strs: [] };
+      line = { y, entries: [] };
       lines.push(line);
     }
-    line.strs.push(item.str ?? '');
+    line.entries.push({ x, str: item.str ?? '' });
   }
   lines.sort((a, b) => b.y - a.y);
   return lines
-    .map((l) => l.strs.join(' ').replace(/[ \t]{2,}/g, ' ').trim())
+    .map((l) => {
+      l.entries.sort((a, b) => a.x - b.x);
+      return l.entries
+        .map((e) => e.str)
+        .join(' ')
+        .replace(/[ \t]{2,}/g, ' ')
+        .trim();
+    })
     .filter(Boolean)
     .join('\n')
     .trim();

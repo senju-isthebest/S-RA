@@ -81,14 +81,18 @@ class AiProviderRouter(
         throw AiError.AllProvidersFailedError(collectedErrors)
     }
 
-    fun streamText(request: AiTextRequest, config: AiProviderConfig): Flow<String> = flow {
+    fun streamText(
+        request: AiTextRequest,
+        config: AiProviderConfig,
+        onCompleted: ((AiResponse) -> Unit)? = null
+    ): Flow<String> = flow {
         val order = resolveOrder(config)
         if (order.isEmpty()) {
             throw emptyOrderError(config)
         }
 
         val collectedErrors = mutableListOf<AiError>()
-        for (providerId in order) {
+        for ((index, providerId) in order.withIndex()) {
             currentCoroutineContext().ensureActive()
             val adapter = adapters[providerId] ?: continue
             if (!adapter.capabilities.contains(AiCapability.STREAMING)) {
@@ -99,15 +103,29 @@ class AiProviderRouter(
                 continue
             }
             var emittedAny = false
+            val streamBuf = StringBuilder()
             try {
                 emitAll(
                     flow {
                         adapter.streamText(request, config).collect { chunk ->
                             emittedAny = true
+                            streamBuf.append(chunk)
                             emit(chunk)
                         }
                     }
                 )
+                val fullText = streamBuf.toString()
+                if (fullText.isNotBlank()) {
+                    val modelUsed = if (providerId == AiProviderId.OLLAMA) config.ollamaModel else config.geminiModel
+                    onCompleted?.invoke(
+                        AiResponse(
+                            text = fullText,
+                            provider = providerId,
+                            modelUsed = modelUsed,
+                            fallbackUsed = index > 0
+                        )
+                    )
+                }
                 return@flow
             } catch (e: CancellationException) {
                 throw e

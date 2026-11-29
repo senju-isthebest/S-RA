@@ -1,7 +1,10 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -64,6 +67,7 @@ fun TextbookReaderTab(
     var ttsReady by remember { mutableStateOf(false) }
     var isSpeaking by remember { mutableStateOf(false) }
 
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val tts = remember {
         var instance: TextToSpeech? = null
         instance = TextToSpeech(context.applicationContext) { status ->
@@ -71,6 +75,28 @@ fun TextbookReaderTab(
                 ttsReady = true
             }
         }
+        instance.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                mainHandler.post { isSpeaking = true }
+            }
+
+            override fun onDone(utteranceId: String?) {
+                mainHandler.post { isSpeaking = false }
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                mainHandler.post { isSpeaking = false }
+            }
+
+            override fun onError(utteranceId: String?, errorCode: Int) {
+                mainHandler.post { isSpeaking = false }
+            }
+
+            override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                mainHandler.post { isSpeaking = false }
+            }
+        })
         instance
     }
 
@@ -82,6 +108,7 @@ fun TextbookReaderTab(
 
     DisposableEffect(Unit) {
         onDispose {
+            mainHandler.removeCallbacksAndMessages(null)
             tts.stop()
             tts.shutdown()
         }

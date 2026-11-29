@@ -48,6 +48,7 @@ fun LibraryScreen(
     var showArchived by remember { mutableStateOf(false) }
     var showNewSubjectDialog by remember { mutableStateOf(false) }
     var bookToRename by remember { mutableStateOf<Book?>(null) }
+    var bookToDelete by remember { mutableStateOf<Book?>(null) }
 
     val subjectNames = remember(books, subjects) {
         (listOf(FILTER_ALL_KEY) + subjects.map { it.name } + books.map { it.subjectName }).distinct().filter { it.isNotBlank() }
@@ -198,7 +199,7 @@ fun LibraryScreen(
                     onRetryFailed = { onRetryFailedPages(book) },
                     onRename = { bookToRename = book },
                     onArchive = { onArchiveBook(book) },
-                    onDelete = { onDeleteBook(book.id) }
+                    onDelete = { bookToDelete = book }
                 )
             }
         }
@@ -247,6 +248,34 @@ fun LibraryScreen(
                 }, enabled = newName.isNotBlank()) { Text(stringResource(R.string.action_save)) }
             },
             dismissButton = { TextButton(onClick = { bookToRename = null }) { Text(stringResource(R.string.action_cancel)) } }
+        )
+    }
+
+    bookToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { bookToDelete = null },
+            title = { Text(stringResource(R.string.library_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.library_delete_confirm_body, target.title)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteBook(target.id)
+                        bookToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("confirm_delete_book_button")
+                ) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { bookToDelete = null },
+                    modifier = Modifier.testTag("cancel_delete_book_button")
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
         )
     }
 }
@@ -300,13 +329,20 @@ private fun BookLibraryCard(
                 }
             }
             Box {
-                IconButton(onClick = { menuExpanded = true }) {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.testTag("book_options_button_${book.id}")
+                ) {
                     Icon(Icons.Rounded.MoreVert, contentDescription = stringResource(R.string.cd_book_options))
                 }
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                     DropdownMenuItem(text = { Text(stringResource(R.string.action_rename)) }, onClick = { menuExpanded = false; onRename() })
                     DropdownMenuItem(text = { Text(if (book.archived) stringResource(R.string.action_unarchive) else stringResource(R.string.action_archive)) }, onClick = { menuExpanded = false; onArchive() })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }, onClick = { menuExpanded = false; onDelete() })
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) },
+                        onClick = { menuExpanded = false; onDelete() },
+                        modifier = Modifier.testTag("book_menu_delete_${book.id}")
+                    )
                 }
             }
         }

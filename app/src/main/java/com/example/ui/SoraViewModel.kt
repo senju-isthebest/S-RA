@@ -21,9 +21,13 @@ import com.example.data.ai.FullBookAnalysisProgress
 import com.example.data.ai.FullBookIntelligenceEngine
 import com.example.data.ai.JsonObj
 import com.example.data.ai.JsonStr
+import com.example.data.ai.MistakeAnalysisResult
 import com.example.data.ai.RetrievedPassage
+import com.example.data.ai.RevisionPlanResult
 import com.example.data.ai.SoraAiService
 import com.example.data.ai.SoraJson
+import com.example.data.ai.StudyAssistantAction
+import com.example.data.ai.SummaryDetailLevel
 import com.example.data.ai.TeachBackFeedback
 import com.example.data.local.DocumentProcessor
 import com.example.data.model.Book
@@ -56,6 +60,8 @@ import com.example.data.sync.SyncState
 import com.example.domain.AnswerEvaluation
 import com.example.domain.ExamEngine
 import com.example.domain.OfflineExamCache
+import com.example.domain.StudyAnalyticsEngine
+import com.example.domain.StudyAnalyticsReport
 import com.example.ui.theme.SoraThemeMode
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
@@ -126,7 +132,7 @@ class SoraViewModel(
     )
     val syncState: StateFlow<SyncState> = cloudSyncManager.syncState
 
-    private val offlineExamCache = OfflineExamCache(storageDir)
+    private val offlineExamCache = OfflineExamCache(storageDir, currentUserId)
     private val fullBookEngine = FullBookIntelligenceEngine(aiService)
 
     private val _bannerMessage = MutableStateFlow<String?>(null)
@@ -145,6 +151,8 @@ class SoraViewModel(
     val lastExamEvaluations: StateFlow<Map<String, AnswerEvaluation>> = _lastExamEvaluations.asStateFlow()
 
     private val _offlineExams = MutableStateFlow(offlineExamCache.loadAll())
+    private val _cachedChaptersByBook = MutableStateFlow<Map<String, List<Chapter>>>(emptyMap())
+    val cachedChaptersByBook: StateFlow<Map<String, List<Chapter>>> = _cachedChaptersByBook.asStateFlow()
 
     private val _selectedBookId = MutableStateFlow<String?>(null)
     val selectedBookId: StateFlow<String?> = _selectedBookId.asStateFlow()
@@ -170,10 +178,23 @@ class SoraViewModel(
     private val _equationSolution = MutableStateFlow<String?>(null)
     val equationSolution: StateFlow<String?> = _equationSolution.asStateFlow()
 
+    private val _configurableSummaryResult = MutableStateFlow<String?>(null)
+    val configurableSummaryResult: StateFlow<String?> = _configurableSummaryResult.asStateFlow()
+
+    private val _mistakeAnalysisResult = MutableStateFlow<MistakeAnalysisResult?>(null)
+    val mistakeAnalysisResult: StateFlow<MistakeAnalysisResult?> = _mistakeAnalysisResult.asStateFlow()
+
+    private val _revisionPlanResult = MutableStateFlow<RevisionPlanResult?>(null)
+    val revisionPlanResult: StateFlow<RevisionPlanResult?> = _revisionPlanResult.asStateFlow()
+
+    private val _assistantReply = MutableStateFlow<String?>(null)
+    val assistantReply: StateFlow<String?> = _assistantReply.asStateFlow()
+
     private val _focusState = MutableStateFlow(FocusTimerState())
     val focusState: StateFlow<FocusTimerState> = _focusState.asStateFlow()
     private var timerJob: Job? = null
     private var fullBookAnalysisJob: Job? = null
+    private var activeAiJob: Job? = null
 
     private val _aiConnectionTestResult = MutableStateFlow<ConnectionTestResult?>(null)
     val aiConnectionTestResult: StateFlow<ConnectionTestResult?> = _aiConnectionTestResult.asStateFlow()
@@ -284,6 +305,29 @@ class SoraViewModel(
         viewModelScope.launch {
             if (!settings.value.localOnlyPrivacyMode) {
                 cloudSyncManager.flushPendingQueue(localOnlyPrivacyMode = false)
+            }
+        }
+        viewModelScope.launch {
+            books.collect { activeBooks ->
+                val updated = _cachedChaptersByBook.value.toMutableMap()
+                val activeIds = activeBooks.map { it.id }.toSet()
+                updated.keys.retainAll(activeIds)
+                activeBooks.filter { !it.archived }.forEach { bk ->
+                    if (!updated.containsKey(bk.id)) {
+                        repository.fetchChapters(bk.id).onSuccess { list ->
+                            updated[bk.id] = list
+                        }
+                    }
+                }
+                _cachedChaptersByBook.value = updated
+            }
+        }
+        viewModelScope.launch {
+            selectedBookChapters.collect { chList ->
+                val bId = _selectedBookId.value
+                if (!bId.isNullOrBlank() && chList.isNotEmpty()) {
+                    _cachedChaptersByBook.value = _cachedChaptersByBook.value + (bId to chList)
+                }
             }
         }
     }
@@ -880,6 +924,7 @@ class SoraViewModel(
     fun deleteBook(bookId: String) {
         viewModelScope.launch {
             if (_selectedBookId.value == bookId) closeBookWorkspace()
+            _cachedChaptersByBook.value = _cachedChaptersByBook.value - bookId
             books.value.firstOrNull { it.id == bookId }?.let {
                 documentProcessor.deleteBookCache(it.localBookId)
             }
@@ -1013,7 +1058,7 @@ class SoraViewModel(
                 unansweredCount = selectedQuestions.size.toLong()
             )
             if (settings.value.localOnlyPrivacyMode) {
-                val localExam = exam.copy(id = "offline_${UUID.randomUUID().toString().take(12)}")
+                val localExam = exam.copy(id = "offline_${UUID.randomUUID().toString().replace("-", "").take(12)}")
                 offlineExamCache.saveExam(localExam)
                 _offlineExams.value = offlineExamCache.loadAll()
                 onCreated(localExam.id)
@@ -1026,7 +1071,7 @@ class SoraViewModel(
                 onCreated(id)
             }.onFailure {
                 // Offline fallback so exams work cleanly even offline
-                val localExam = exam.copy(id = "offline_${UUID.randomUUID().toString().take(12)}")
+                val localExam = exam.copy(id = "offline_${UUID.randomUUID().toString().replace("-", "").take(12)}")
                 offlineExamCache.saveExam(localExam)
                 _offlineExams.value = offlineExamCache.loadAll()
                 _bannerMessage.value = lStr(R.string.exams_offline_saved, "Saved offline and queued for cloud sync.")
@@ -1106,24 +1151,32 @@ class SoraViewModel(
             offlineExamCache.saveExam(submittedExam)
             _offlineExams.value = offlineExamCache.loadAll()
 
-            if (!exam.id.startsWith("offline_")) {
+            if (submittedExam.id.isNotBlank()) {
                 val payload = SoraJson.obj(
+                    "title" to submittedExam.title.take(160),
+                    "preset" to submittedExam.preset.take(50),
+                    "bookIds" to submittedExam.bookIds.take(20),
+                    "questionIds" to submittedExam.questionIds.take(200),
+                    "durationMinutes" to submittedExam.durationMinutes.coerceIn(1L, 300L),
+                    "totalMarks" to submittedExam.totalMarks.coerceIn(1L, 1000L),
+                    "allowRevisit" to submittedExam.allowRevisit,
+                    "showExplanationEach" to submittedExam.showExplanationEach,
                     "status" to "SUBMITTED",
-                    "answersJson" to submittedExam.answersJson,
-                    "flaggedQuestionIds" to submittedExam.flaggedQuestionIds,
+                    "answersJson" to submittedExam.answersJson.take(50000),
+                    "flaggedQuestionIds" to submittedExam.flaggedQuestionIds.take(200),
                     "score" to submittedExam.score,
                     "percentage" to submittedExam.percentage,
                     "correctCount" to submittedExam.correctCount,
                     "incorrectCount" to submittedExam.incorrectCount,
                     "unansweredCount" to submittedExam.unansweredCount,
                     "timeSpentSeconds" to submittedExam.timeSpentSeconds,
-                    "analyticsJson" to submittedExam.analyticsJson,
-                    "recommendedRevision" to submittedExam.recommendedRevision
+                    "analyticsJson" to submittedExam.analyticsJson.take(20000),
+                    "recommendedRevision" to submittedExam.recommendedRevision.take(3000)
                 ).toJsonString()
                 cloudSyncManager.enqueueOrRun(
                     op = OfflineSyncOperation(
                         opType = SyncOpType.SUBMIT_EXAM,
-                        entityId = exam.id,
+                        entityId = submittedExam.id,
                         payloadJson = payload
                     ),
                     localOnlyPrivacyMode = settings.value.localOnlyPrivacyMode
@@ -1143,7 +1196,15 @@ class SoraViewModel(
         val chCards = bookCards.filter { it.chapterNumber == chapterNumber }
         val (chScore, chStatus) = repository.computeChapterMastery(chQuestions, chCards)
 
-        val chapterDoc = selectedBookChapters.value.firstOrNull { it.bookId == bookId && it.chapterNumber == chapterNumber }
+        var chapterDoc = selectedBookChapters.value.firstOrNull {
+            it.bookId == bookId && it.chapterNumber == chapterNumber
+        }
+        if (chapterDoc == null) {
+            val cachedList = _cachedChaptersByBook.value[bookId] ?: repository.fetchChapters(bookId).getOrNull()?.also { fetched ->
+                _cachedChaptersByBook.value = _cachedChaptersByBook.value + (bookId to fetched)
+            }
+            chapterDoc = cachedList?.firstOrNull { it.chapterNumber == chapterNumber }
+        }
         if (chapterDoc != null && chapterDoc.id.isNotBlank()) {
             repository.updateChapterFields(
                 bookId,
@@ -1491,7 +1552,11 @@ class SoraViewModel(
     }
 
     fun getSmartRevisionQueue(): List<SmartRevisionItem> {
-        val chMap = _selectedBookId.value?.let { mapOf(it to selectedBookChapters.value) } ?: emptyMap()
+        val chMap = _cachedChaptersByBook.value.toMutableMap()
+        val selId = _selectedBookId.value
+        if (!selId.isNullOrBlank() && selectedBookChapters.value.isNotEmpty()) {
+            chMap[selId] = selectedBookChapters.value
+        }
         return repository.buildSmartRevisionQueue(
             books = books.value,
             chaptersByBook = chMap,
@@ -1735,9 +1800,341 @@ class SoraViewModel(
             emit(fallback)
         }
 
+    // --- ANALYTICS & EXPORT SECRETS (EXPANSION) ---
+    fun buildAnalyticsReport(nowMillis: Long = System.currentTimeMillis()): StudyAnalyticsReport {
+        val mergedChapters = _cachedChaptersByBook.value.toMutableMap()
+        val selectedId = _selectedBookId.value
+        val activeChapters = selectedBookChapters.value
+        if (!selectedId.isNullOrBlank() && activeChapters.isNotEmpty()) {
+            mergedChapters[selectedId] = activeChapters
+        }
+        return StudyAnalyticsEngine.compute(
+            profile = profile.value,
+            books = books.value,
+            chaptersByBook = mergedChapters,
+            questions = questions.value,
+            flashcards = flashcards.value,
+            exams = exams.value,
+            notes = notes.value,
+            tasks = plannerTasks.value,
+            focusSessions = focusSessions.value,
+            nowMillis = nowMillis
+        )
+    }
+
+    fun buildExportSecretsList(): List<String> = listOfNotNull(
+        settings.value.geminiApiKey.takeIf { it.isNotBlank() },
+        currentUserId.takeIf { it.length > 6 }
+    )
+
+    // --- ADVANCED AI STUDY ASSISTANT CAPABILITIES (EXPANSION) ---
+    fun cancelActiveAiTask() {
+        activeAiJob?.cancel()
+        activeAiJob = null
+        fullBookAnalysisJob?.cancel()
+        fullBookAnalysisJob = null
+        _aiBusyLabel.value = null
+    }
+
+    fun clearAssistantOutputs() {
+        _assistantReply.value = null
+        _configurableSummaryResult.value = null
+        _mistakeAnalysisResult.value = null
+        _revisionPlanResult.value = null
+    }
+
+    fun runConfigurableChapterSummary(
+        book: Book,
+        chapter: Chapter,
+        detailLevel: SummaryDetailLevel
+    ) {
+        activeAiJob?.cancel()
+        activeAiJob = viewModelScope.launch {
+            _aiBusyLabel.value = lStr(R.string.ai_busy_summary, "Generating %1\$s summary...", detailLevel.name)
+            try {
+                val pages = _loadedBookPages.value.takeIf { _selectedBookId.value == book.id && it.isNotEmpty() }
+                    ?: documentProcessor.loadPages(book.localBookId)
+                aiService.generateConfigurableSummary(
+                    bookTitle = book.title,
+                    chapter = chapter,
+                    pages = pages,
+                    detailLevel = detailLevel,
+                    responseLanguage = settings.value.appLanguage
+                ).onSuccess { text ->
+                    _configurableSummaryResult.value = text
+                    _assistantReply.value = text
+                }.onFailure { err ->
+                    _bannerMessage.value = err.localizedMessage ?: lStr(R.string.vm_analysis_failed, "Summary generation failed.")
+                }
+            } finally {
+                _aiBusyLabel.value = null
+            }
+        }
+    }
+
+    fun runMistakeAndWeaknessAnalysis(bookId: String? = null) {
+        activeAiJob?.cancel()
+        activeAiJob = viewModelScope.launch {
+            _aiBusyLabel.value = lStr(R.string.ai_busy_mistake_analysis, "Analyzing mistakes and weaknesses...")
+            try {
+                val targetBook = bookId?.let { id -> books.value.firstOrNull { it.id == id } }
+                    ?: books.value.firstOrNull()
+                val chapters = if (targetBook != null) {
+                    _cachedChaptersByBook.value[targetBook.id]
+                        ?: selectedBookChapters.value.takeIf { _selectedBookId.value == targetBook.id }
+                        ?: emptyList()
+                } else emptyList()
+                val weakQuestions = questions.value.filter {
+                    !it.hidden &&
+                        (targetBook == null || it.bookId == targetBook.id) &&
+                        (it.incorrectCount > 0L || (it.attempts > 0L && it.correctCount < it.attempts))
+                }
+                val report = buildAnalyticsReport()
+                val summary = "Accuracy=${report.questionAccuracyPercent}%, ExamAvg=${report.avgExamScorePercent}%, " +
+                    "WeakTopics=${report.weakTopics.joinToString { "${it.topic}(${it.accuracyPercent}%)" }}"
+                aiService.analyzeMistakesAndWeaknesses(
+                    bookTitle = targetBook?.title ?: "All Textbooks",
+                    chapters = chapters,
+                    weakQuestions = weakQuestions,
+                    performanceSummary = summary,
+                    responseLanguage = settings.value.appLanguage
+                ).onSuccess { res ->
+                    _mistakeAnalysisResult.value = res
+                }.onFailure { err ->
+                    _bannerMessage.value = err.localizedMessage ?: lStr(R.string.vm_analysis_failed, "Mistake analysis failed.")
+                }
+            } finally {
+                _aiBusyLabel.value = null
+            }
+        }
+    }
+
+    fun generatePersonalizedRevisionPlan(
+        bookId: String? = null,
+        dailyStudyMinutes: Int = 60,
+        examDaysAway: Int = 7
+    ) {
+        activeAiJob?.cancel()
+        activeAiJob = viewModelScope.launch {
+            _aiBusyLabel.value = lStr(R.string.ai_busy_revision_plan, "Building personalized revision plan...")
+            try {
+                val targetBook = bookId?.let { id -> books.value.firstOrNull { it.id == id } }
+                    ?: books.value.firstOrNull()
+                val chapters = if (targetBook != null) {
+                    _cachedChaptersByBook.value[targetBook.id]
+                        ?: selectedBookChapters.value.takeIf { _selectedBookId.value == targetBook.id }
+                        ?: emptyList()
+                } else emptyList()
+                val report = buildAnalyticsReport()
+                val weakTopics = report.weakTopics
+                    .filter { targetBook == null || it.bookId == targetBook.id }
+                    .map { it.topic }
+                    .ifEmpty { report.weakTopics.map { it.topic } }
+                aiService.generatePersonalizedRevisionPlan(
+                    bookTitle = targetBook?.title ?: "All Study Materials",
+                    chapters = chapters,
+                    weakTopics = weakTopics,
+                    dailyStudyMinutes = dailyStudyMinutes,
+                    examDaysAway = examDaysAway,
+                    responseLanguage = settings.value.appLanguage
+                ).onSuccess { plan ->
+                    _revisionPlanResult.value = plan
+                }.onFailure { err ->
+                    _bannerMessage.value = err.localizedMessage ?: lStr(R.string.vm_analysis_failed, "Revision plan failed.")
+                }
+            } finally {
+                _aiBusyLabel.value = null
+            }
+        }
+    }
+
+    fun applyRevisionPlanToPlanner(plan: RevisionPlanResult, bookId: String = "") {
+        val targetBook = bookId.takeIf { it.isNotBlank() }?.let { id -> books.value.firstOrNull { it.id == id } }
+            ?: books.value.firstOrNull()
+        val subjectName = targetBook?.subjectName?.ifBlank { "General" } ?: "General"
+        val resolvedBookId = targetBook?.id.orEmpty()
+        viewModelScope.launch {
+            val baseMillis = System.currentTimeMillis()
+            plan.steps.take(14).forEachIndexed { idx, step ->
+                repository.createPlannerTask(
+                    PlannerTask(
+                        title = "${step.dayLabel}: ${step.topic}",
+                        taskType = step.taskType,
+                        subjectName = subjectName,
+                        bookId = resolvedBookId,
+                        chapterNumber = step.chapterNumber,
+                        dueDateMillis = baseMillis + ((idx + 1).toLong() * 86_400_000L),
+                        estimatedMinutes = step.durationMinutes.toLong(),
+                        priority = step.priority,
+                        notes = step.goal
+                    )
+                )
+            }
+            _bannerMessage.value = lStr(
+                R.string.ai_plan_applied_msg,
+                "Added %1\$d revision sessions to your Study Planner.",
+                plan.steps.take(14).size
+            )
+        }
+    }
+
+    fun runConceptComparison(
+        bookId: String?,
+        conceptA: String,
+        conceptB: String
+    ) {
+        if (conceptA.isBlank() || conceptB.isBlank()) return
+        activeAiJob?.cancel()
+        activeAiJob = viewModelScope.launch {
+            _aiBusyLabel.value = lStr(R.string.ai_busy_comparing, "Comparing concepts...")
+            try {
+                val targetBook = bookId?.let { id -> books.value.firstOrNull { it.id == id } }
+                    ?: books.value.firstOrNull()
+                val pages = if (targetBook != null) {
+                    _loadedBookPages.value.takeIf { _selectedBookId.value == targetBook.id && it.isNotEmpty() }
+                        ?: documentProcessor.loadPages(targetBook.localBookId)
+                } else emptyList()
+                val retrieved = BookPassageRetriever.retrieve(
+                    query = "$conceptA $conceptB",
+                    pages = pages,
+                    chapters = targetBook?.let { _cachedChaptersByBook.value[it.id].orEmpty() }.orEmpty(),
+                    topK = 6
+                )
+                val snippet = retrieved.joinToString("\n\n") { "[Page ${it.pageNumber}] ${it.excerpt}" }
+                aiService.compareConcepts(
+                    bookTitle = targetBook?.title ?: "General Study",
+                    conceptA = conceptA.trim(),
+                    conceptB = conceptB.trim(),
+                    passagesSnippet = snippet,
+                    responseLanguage = settings.value.appLanguage
+                ).onSuccess { reply ->
+                    _assistantReply.value = reply
+                }.onFailure { err ->
+                    _bannerMessage.value = err.localizedMessage ?: lStr(R.string.vm_assistant_failed, "Comparison failed.")
+                }
+            } finally {
+                _aiBusyLabel.value = null
+            }
+        }
+    }
+
+    fun runStudyAssistant(
+        action: StudyAssistantAction,
+        userPrompt: String,
+        bookId: String? = null,
+        chapterNumber: Long? = null,
+        pageNumber: Long = 1L,
+        questionContext: String = ""
+    ) {
+        activeAiJob?.cancel()
+        activeAiJob = viewModelScope.launch {
+            _aiBusyLabel.value = lStr(R.string.ai_busy_assistant, "Running AI Study Assistant...")
+            try {
+                val targetBook = bookId?.let { id -> books.value.firstOrNull { it.id == id } }
+                    ?: _selectedBookId.value?.let { id -> books.value.firstOrNull { it.id == id } }
+                    ?: books.value.firstOrNull()
+                val chapters = if (targetBook != null) {
+                    _cachedChaptersByBook.value[targetBook.id]
+                        ?: selectedBookChapters.value.takeIf { _selectedBookId.value == targetBook.id }
+                        ?: emptyList()
+                } else emptyList()
+                val targetChapter = chapterNumber?.let { chNum -> chapters.firstOrNull { it.chapterNumber == chNum } }
+                    ?: chapters.firstOrNull()
+                val pages = if (targetBook != null) {
+                    _loadedBookPages.value.takeIf { _selectedBookId.value == targetBook.id && it.isNotEmpty() }
+                        ?: documentProcessor.loadPages(targetBook.localBookId)
+                } else emptyList()
+                val effectivePage = pageNumber.coerceAtLeast(targetChapter?.startPage ?: 1L)
+                val query = userPrompt.ifBlank { targetChapter?.title ?: targetBook?.title ?: "summary" }
+                val retrieved = if (pages.isNotEmpty()) {
+                    BookPassageRetriever.retrieve(
+                        query = query,
+                        pages = pages,
+                        chapters = chapters,
+                        topK = 5
+                    )
+                } else emptyList()
+                val pageMatches = pages.filter {
+                    it.pageNumber == effectivePage.toInt() ||
+                        (targetChapter != null && it.pageNumber in targetChapter.startPage.toInt()..targetChapter.endPage.toInt())
+                }.take(4)
+                val snippet = (retrieved.map { "[Page ${it.pageNumber}] ${it.excerpt}" } +
+                    pageMatches.map { "[Page ${it.pageNumber}] ${it.text.take(1500)}" }).distinct().joinToString("\n\n")
+
+                aiService.assistStudySession(
+                    action = action,
+                    userPrompt = userPrompt.trim(),
+                    bookTitle = targetBook?.title ?: "General Workspace",
+                    chapterLabel = targetChapter?.let { "Ch.${it.chapterNumber}: ${it.title}" } ?: "All Chapters",
+                    pageNumber = effectivePage,
+                    contextSnippet = snippet,
+                    questionContext = questionContext,
+                    responseLanguage = settings.value.appLanguage
+                ).onSuccess { reply ->
+                    _assistantReply.value = reply
+                }.onFailure { err ->
+                    _bannerMessage.value = err.localizedMessage ?: lStr(R.string.vm_assistant_failed, "Assistant failed.")
+                }
+            } finally {
+                _aiBusyLabel.value = null
+            }
+        }
+    }
+
+    fun generateTargetedExamQuestions(
+        book: Book,
+        chapter: Chapter,
+        difficulty: String,
+        focusTopic: String,
+        count: Int = 8,
+        onGeneratedExamReady: ((String) -> Unit)? = null
+    ) {
+        activeAiJob?.cancel()
+        activeAiJob = viewModelScope.launch {
+            _aiBusyLabel.value = lStr(R.string.vm_generating_questions, "Generating %1\$d custom questions...", count)
+            try {
+                val pages = _loadedBookPages.value.takeIf { _selectedBookId.value == book.id && it.isNotEmpty() }
+                    ?: documentProcessor.loadPages(book.localBookId)
+                aiService.generateTargetedExamQuestions(
+                    bookId = book.id,
+                    bookTitle = book.title,
+                    chapter = chapter,
+                    pages = pages,
+                    difficulty = difficulty,
+                    focusTopic = focusTopic,
+                    count = count,
+                    responseLanguage = settings.value.appLanguage
+                ).onSuccess { generated ->
+                    if (generated.isNotEmpty()) {
+                        repository.addQuestions(generated)
+                        _bannerMessage.value = lStr(R.string.vm_added_questions, "Added %1\$d questions to Question Bank.", generated.size)
+                        if (onGeneratedExamReady != null) {
+                            createAndStartExam(
+                                title = "${book.title}: ${focusTopic.ifBlank { chapter.title }} ($difficulty)",
+                                preset = ExamPreset.CUSTOM,
+                                selectedQuestions = generated,
+                                durationMinutes = (generated.size * 2).coerceIn(10, 60),
+                                allowRevisit = true,
+                                showExplanationEach = false,
+                                onCreated = onGeneratedExamReady
+                            )
+                        }
+                    } else {
+                        _bannerMessage.value = lStr(R.string.vm_exam_no_questions, "No matching questions generated.")
+                    }
+                }.onFailure { err ->
+                    _bannerMessage.value = err.localizedMessage ?: lStr(R.string.vm_q_gen_err, "Question generation failed.")
+                }
+            } finally {
+                _aiBusyLabel.value = null
+            }
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         timerJob?.cancel()
         fullBookAnalysisJob?.cancel()
+        activeAiJob?.cancel()
     }
 }

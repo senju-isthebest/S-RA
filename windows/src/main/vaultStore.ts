@@ -58,7 +58,6 @@ export interface StoredAuthProfile {
 }
 
 export class DesktopVaultStore {
-  private readonly workspaceFile: string;
   private readonly authProfileFile: string;
   private readonly secretsFile: string;
   private readonly fallbackKeyFile: string;
@@ -68,10 +67,14 @@ export class DesktopVaultStore {
     private readonly safeStorage?: SafeStorageLike
   ) {
     fs.mkdirSync(baseDir, { recursive: true });
-    this.workspaceFile = assertSafeChildPath(baseDir, 'workspace.json');
     this.authProfileFile = assertSafeChildPath(baseDir, 'auth_profile.json');
     this.secretsFile = assertSafeChildPath(baseDir, 'vault.enc.json');
     this.fallbackKeyFile = assertSafeChildPath(baseDir, 'vault.key');
+  }
+
+  private workspaceFileFor(uid?: string): string {
+    const clean = normalizeScopeUid(uid);
+    return assertSafeChildPath(this.baseDir, clean === 'guest' ? 'workspace.json' : `workspace_${clean}.json`);
   }
 
   private queueFileFor(uid?: string): string {
@@ -86,10 +89,11 @@ export class DesktopVaultStore {
     return assertSafeChildPath(this.baseDir, `sync_meta_${normalizeScopeUid(uid)}.json`);
   }
 
-  loadWorkspace(): DesktopWorkspaceState {
-    if (!fs.existsSync(this.workspaceFile)) return defaultDesktopWorkspace();
+  loadWorkspace(uid?: string): DesktopWorkspaceState {
+    const wsPath = this.workspaceFileFor(uid);
+    if (!fs.existsSync(wsPath)) return defaultDesktopWorkspace();
     try {
-      const parsed = JSON.parse(fs.readFileSync(this.workspaceFile, 'utf8')) as Partial<DesktopWorkspaceState>;
+      const parsed = JSON.parse(fs.readFileSync(wsPath, 'utf8')) as Partial<DesktopWorkspaceState>;
       const def = defaultDesktopWorkspace();
       return {
         ...def,
@@ -101,8 +105,8 @@ export class DesktopVaultStore {
     }
   }
 
-  saveWorkspace(state: DesktopWorkspaceState): void {
-    atomicWriteFile(this.workspaceFile, JSON.stringify(state, null, 2));
+  saveWorkspace(state: DesktopWorkspaceState, uid?: string): void {
+    atomicWriteFile(this.workspaceFileFor(uid), JSON.stringify(state, null, 2));
   }
 
   loadAuthSession(): AuthSession | null {
@@ -220,7 +224,7 @@ export class DesktopVaultStore {
     }
     const deadCount = this.loadDeadLetters(uid).length;
     const mPath = this.metaFileFor(uid);
-    const ws = this.loadWorkspace();
+    const ws = this.loadWorkspace(uid);
     let parsed: Partial<SyncState> = {};
     if (fs.existsSync(mPath)) {
       try {
@@ -262,7 +266,7 @@ export class DesktopVaultStore {
     queue.push(op);
     this.saveQueue(queue, uid);
     const deadCount = this.loadDeadLetters(uid).length;
-    const ws = this.loadWorkspace();
+    const ws = this.loadWorkspace(uid);
     const meta: SyncState = {
       ...this.loadSyncMeta(uid),
       status: deadCount > 0 ? 'ERROR' : 'OFFLINE_QUEUED',
@@ -275,7 +279,12 @@ export class DesktopVaultStore {
   }
 
   clearAccountData(uid?: string): void {
-    for (const f of [this.queueFileFor(uid), this.deadFileFor(uid), this.metaFileFor(uid)]) {
+    for (const f of [
+      this.workspaceFileFor(uid),
+      this.queueFileFor(uid),
+      this.deadFileFor(uid),
+      this.metaFileFor(uid)
+    ]) {
       if (fs.existsSync(f)) fs.unlinkSync(f);
     }
     this.saveAuthSession(null);
@@ -312,8 +321,8 @@ export class DesktopVaultStore {
     }
   }
 
-  exportNonSecretJson(): string {
-    const ws = this.loadWorkspace();
+  exportNonSecretJson(uid?: string): string {
+    const ws = this.loadWorkspace(uid);
     return JSON.stringify(
       {
         exportedAtMillis: Date.now(),

@@ -62,6 +62,8 @@ export function defaultWorkspaceState(): SoraWorkspaceState {
     flashcards: [],
     exams: [],
     notes: [],
+    focusSessions: [],
+    tasks: [],
     settings: defaultSettings()
   };
 }
@@ -191,6 +193,11 @@ export class OfflineWorkspaceStore {
     private readonly sessionStorage: StorageBackend = createSessionStorage()
   ) {}
 
+  private workspaceKey(uid?: string): string {
+    const clean = normalizeScopeUid(uid);
+    return clean === 'guest' ? STATE_KEY : `${STATE_KEY}_${clean}`;
+  }
+
   private queueKey(uid?: string): string {
     return `${QUEUE_KEY_PREFIX}${normalizeScopeUid(uid)}`;
   }
@@ -203,9 +210,9 @@ export class OfflineWorkspaceStore {
     return `${META_KEY_PREFIX}${normalizeScopeUid(uid)}`;
   }
 
-  loadWorkspace(): SoraWorkspaceState {
+  loadWorkspace(uid?: string): SoraWorkspaceState {
     try {
-      const raw = this.storage.getItem(STATE_KEY);
+      const raw = this.storage.getItem(this.workspaceKey(uid));
       if (!raw) return defaultWorkspaceState();
       const parsed = JSON.parse(raw) as Partial<SoraWorkspaceState>;
       const def = defaultWorkspaceState();
@@ -217,6 +224,8 @@ export class OfflineWorkspaceStore {
         flashcards: Array.isArray(parsed.flashcards) ? parsed.flashcards : [],
         exams: Array.isArray(parsed.exams) ? parsed.exams : [],
         notes: Array.isArray(parsed.notes) ? parsed.notes : [],
+        focusSessions: Array.isArray(parsed.focusSessions) ? parsed.focusSessions : [],
+        tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
         settings: {
           ...def.settings,
           ...(parsed.settings ?? {}),
@@ -228,7 +237,7 @@ export class OfflineWorkspaceStore {
         }
       };
       if (hadLegacyKey) {
-        this.saveWorkspace(loaded);
+        this.saveWorkspace(loaded, uid);
       }
       return loaded;
     } catch {
@@ -236,7 +245,7 @@ export class OfflineWorkspaceStore {
     }
   }
 
-  saveWorkspace(state: SoraWorkspaceState): void {
+  saveWorkspace(state: SoraWorkspaceState, uid?: string): void {
     // Strip runtime secrets before persisting to localStorage
     const sanitized: SoraWorkspaceState = {
       ...state,
@@ -248,7 +257,7 @@ export class OfflineWorkspaceStore {
         }
       }
     };
-    this.storage.setItem(STATE_KEY, JSON.stringify(sanitized));
+    this.storage.setItem(this.workspaceKey(uid), JSON.stringify(sanitized));
   }
 
   loadAuthSession(): AuthSession | null {
@@ -423,9 +432,12 @@ export class OfflineWorkspaceStore {
   }
 
   clearAll(uid?: string): void {
-    this.storage.removeItem(STATE_KEY);
+    this.storage.removeItem(this.workspaceKey(uid));
     this.clearAccountQueues(uid);
-    this.clearAccountQueues('guest');
+    if (!uid || uid === 'guest') {
+      this.storage.removeItem(STATE_KEY);
+      this.clearAccountQueues('guest');
+    }
     this.saveAuthSession(null);
   }
 

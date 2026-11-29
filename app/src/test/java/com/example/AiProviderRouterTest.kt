@@ -720,4 +720,28 @@ class AiProviderRouterTest {
         val propagated = com.example.core.SoraSettings(localOnlyPrivacyMode = true).toAiProviderConfig()
         assertTrue(propagated.localOnlyPrivacyMode)
     }
+
+    @Test
+    fun `streamText reports completion telemetry for non-vision tutor streams`() = runTest {
+        val ollama = StubAdapter(
+            providerId = AiProviderId.OLLAMA,
+            onStreamText = { _, _ -> flowOf("Energy ", "is conserved.") }
+        )
+        val gemini = StubAdapter(providerId = AiProviderId.GEMINI)
+        val router = AiProviderRouter(mapOf(AiProviderId.OLLAMA to ollama, AiProviderId.GEMINI to gemini))
+
+        var completed: AiResponse? = null
+        val collected = StringBuilder()
+        router.streamText(
+            request = AiTextRequest("State conservation of energy"),
+            config = AiProviderConfig(strategy = AiRoutingStrategy.OLLAMA_FIRST, ollamaModel = "qwen2.5:3b"),
+            onCompleted = { completed = it }
+        ).collect { collected.append(it) }
+
+        assertEquals("Energy is conserved.", collected.toString())
+        assertNotNull(completed)
+        assertEquals(AiProviderId.OLLAMA, completed?.provider)
+        assertEquals("qwen2.5:3b", completed?.modelUsed)
+        assertFalse(completed!!.fallbackUsed)
+    }
 }

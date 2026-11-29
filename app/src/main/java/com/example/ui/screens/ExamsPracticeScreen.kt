@@ -23,6 +23,7 @@ import com.example.R
 import com.example.core.SoraFormatters
 import com.example.data.ai.SoraJson
 import com.example.data.ai.JsonStr
+import com.example.data.export.ExportDocumentFactory
 import com.example.data.export.ExportManager
 import com.example.data.model.*
 import com.example.domain.AnswerEvaluation
@@ -454,20 +455,32 @@ fun ExamSessionScreen(
             evaluations = evaluations,
             onRetakeMissed = onRetakeMissed,
             onExportPdf = {
-                val body = buildString {
-                    append("$exportScoreLine\n$exportStatsLine\n\n$exportRecLine\n\n")
-                    examQuestions.forEachIndexed { idx, q ->
-                        val ans = ansObj?.str(q.id)?.ifBlank { unansweredLabel } ?: unansweredLabel
-                        append("${idx + 1}. ${q.questionText}\n")
-                        append("$exportYourAnsPrefix$ans\n")
-                        append("$exportCorrectAnsPrefix${q.correctAnswer}\n")
-                        append("$exportExpLabel: ${q.explanation}\n\n")
-                    }
-                }
-                exportManager.sharePdf(exam.title, reportSubtitle, body)
+                val studentName = viewModel.profile.value?.displayName?.ifBlank { "SŌRA Student" } ?: "SŌRA Student"
+                val req = ExportDocumentFactory.forExamAnswerKey(
+                    examTitle = exam.title,
+                    questions = examQuestions,
+                    examRecord = exam,
+                    studentName = studentName,
+                    language = viewModel.settings.value.appLanguage,
+                    secretsToRedact = viewModel.buildExportSecretsList()
+                )
+                val res = exportManager.generateBrandedPdf(req)
+                res.onSuccess { file -> exportManager.sharePdfFile(file, exam.title) }
+                    .onFailure { exportManager.sharePdf(exam.title, reportSubtitle, "$exportScoreLine\n$exportStatsLine\n\n$exportRecLine") }
             },
             onPrint = {
-                exportManager.printStudyMaterial(exam.title, exportScoreLine, exam.recommendedRevision)
+                val studentName = viewModel.profile.value?.displayName?.ifBlank { "SŌRA Student" } ?: "SŌRA Student"
+                val req = ExportDocumentFactory.forExamAnswerKey(
+                    examTitle = exam.title,
+                    questions = examQuestions,
+                    examRecord = exam,
+                    studentName = studentName,
+                    language = viewModel.settings.value.appLanguage,
+                    secretsToRedact = viewModel.buildExportSecretsList()
+                )
+                val res = exportManager.generateBrandedPdf(req)
+                res.onSuccess { file -> exportManager.printPdfFile(file, exam.title) }
+                    .onFailure { exportManager.printStudyMaterial(exam.title, exportScoreLine, exam.recommendedRevision) }
             },
             onClose = onClose
         )

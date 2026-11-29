@@ -38,6 +38,55 @@ data class AiAnswerGrade(
     val feedback: String
 )
 
+enum class SummaryDetailLevel {
+    BRIEF,
+    STANDARD,
+    DEEP,
+    EXAM_REVISION
+}
+
+enum class StudyAssistantAction {
+    QA,
+    EXPLAIN_CHAPTER,
+    SIMPLIFY_CONCEPT,
+    CONFIGURABLE_SUMMARY,
+    PRACTICE_QUESTIONS,
+    TARGETED_EXAM,
+    MISTAKE_ANALYSIS,
+    WEAKNESS_IDENTIFICATION,
+    REVISION_PLAN,
+    FLASHCARDS,
+    COMPARE_CONCEPTS,
+    STEP_BY_STEP_PROBLEM,
+    SESSION_COACHING
+}
+
+data class RevisionPlanStep(
+    val dayLabel: String,
+    val topic: String,
+    val chapterNumber: Long,
+    val taskType: String,
+    val durationMinutes: Int,
+    val goal: String,
+    val priority: String
+)
+
+data class RevisionPlanResult(
+    val summary: String,
+    val focusAreas: List<String>,
+    val steps: List<RevisionPlanStep>,
+    val studyCoachTip: String
+)
+
+data class MistakeAnalysisResult(
+    val overview: String,
+    val rootCauses: List<String>,
+    val weakTopics: List<String>,
+    val correctiveActions: List<String>,
+    val drillFocus: String
+)
+
+
 fun encodeBitmapJpeg(bitmap: Bitmap): ByteArray {
     val out = ByteArrayOutputStream()
     bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
@@ -532,7 +581,8 @@ class SoraAiService(
                     systemPrompt = systemContext,
                     jsonMode = false
                 ),
-                config = cfg
+                config = cfg,
+                onCompleted = { response -> _lastAiResponse.value = response }
             )
         }
     }
@@ -780,6 +830,317 @@ class SoraAiService(
         } catch (e: Exception) {
             Result.failure(sanitizeFailure(e, cfg))
         }
+    }
+
+    suspend fun generateConfigurableSummary(
+        bookTitle: String,
+        chapter: Chapter,
+        pages: List<BookPageContent>,
+        detailLevel: SummaryDetailLevel,
+        responseLanguage: AppLanguage = AppLanguage.ENGLISH
+    ): Result<String> {
+        val cfg = configProvider()
+        return try {
+            val chapterPages = pages.filter {
+                it.pageNumber in chapter.startPage.toInt()..chapter.endPage.toInt()
+            }.ifEmpty { pages.take(6) }
+            val snippet = buildPageContextSnippet(chapterPages, maxChars = 16000)
+            if (snippet.isBlank()) {
+                return Result.failure(IllegalStateException("No extracted textbook pages available to summarize."))
+            }
+            val levelInstruction = when (detailLevel) {
+                SummaryDetailLevel.BRIEF -> "Produce a crisp 5-bullet executive summary (max 150 words) capturing only core thesis and takeaways."
+                SummaryDetailLevel.STANDARD -> "Produce a balanced structured summary with headings for main concepts, definitions, and core principles."
+                SummaryDetailLevel.DEEP -> "Produce a thorough, multi-section deep-dive summary covering mechanisms, derivations, edge cases, examples, and cross-topic connections with page citations [Page X]."
+                SummaryDetailLevel.EXAM_REVISION -> "Produce a high-yield exam revision sheet with must-memorize rules, formulas, common traps, and quick recall triggers."
+            }
+            val langHint = languageDirective(responseLanguage)
+            val prompt = """
+                Book: "$bookTitle" — Chapter ${chapter.chapterNumber}: "${chapter.title}" (pp. ${chapter.startPage}-${chapter.endPage}).
+                Instruction: $levelInstruction
+                $langHint
+                Cite exact [Page X] references only from the provided source text.
+
+                SOURCE PAGES:
+                $snippet
+            """.trimIndent()
+            val response = router.generateText(
+                request = AiTextRequest(prompt = prompt),
+                config = cfg
+            )
+            _lastAiResponse.value = response
+            val out = response.text.trim()
+            if (out.isBlank()) Result.failure(AiError.EmptyResponseError(response.provider))
+            else Result.success(out)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(sanitizeFailure(e, cfg))
+        }
+    }
+
+    suspend fun analyzeMistakesAndWeaknesses(
+        bookTitle: String,
+        chapters: List<Chapter>,
+        weakQuestions: List<QuestionItem>,
+        performanceSummary: String,
+        responseLanguage: AppLanguage = AppLanguage.ENGLISH
+    ): Result<MistakeAnalysisResult> {
+        val cfg = configProvider()
+        return try {
+            val langHint = languageDirective(responseLanguage)
+            val mistakesDigest = weakQuestions.take(16).mapIndexed { i, q ->
+                "${i + 1}. [Ch.${q.chapterNumber} | ${q.topic.ifBlank { q.section }} | Attempts=${q.attempts}, Wrong=${q.incorrectCount}] ${q.questionText}\nCorrect: ${q.correctAnswer}\nExplanation: ${q.explanation.take(240)}"
+            }.joinToString("\n\n").ifBlank { "No recorded wrong questions yet; rely on chapter mastery scores." }
+
+            val chaptersDigest = chapters.sortedBy { it.chapterNumber }.joinToString("\n") { ch ->
+                "Ch.${ch.chapterNumber} ${ch.title}: mastery=${ch.masteryScore}% (${ch.masteryStatus})"
+            }
+
+            val prompt = """
+                Analyze this student's study mistakes and topic weaknesses for "$bookTitle".
+                $langHint
+                METRICS:
+                $performanceSummary
+
+                CHAPTER MASTERY:
+                $chaptersDigest
+
+                MISSED / WEAK QUESTIONS:
+                $mistakesDigest
+
+                Return ONLY valid JSON:
+                {
+                  "overview": "concise diagnosis grounded strictly in the provided data",
+                  "rootCauses": ["specific conceptual gaps causing these errors"],
+                  "weakTopics": ["ordered list of weakest topics"],
+                  "correctiveActions": ["concrete actionable remediation steps"],
+                  "drillFocus": "short targeted drill recommendation"
+                }
+            """.trimIndent()
+            val response = router.generateText(
+                request = AiTextRequest(
+                    prompt = prompt,
+                    systemPrompt = "You are SŌRA's diagnostic learning analyst. Respond strictly with valid JSON.",
+                    jsonMode = true
+                ),
+                config = cfg
+            )
+            _lastAiResponse.value = response
+            val json = SoraJson.parseObject(SoraJson.extractJsonPayload(response.text))
+            Result.success(
+                MistakeAnalysisResult(
+                    overview = json.str("overview").trim(),
+                    rootCauses = json.strList("rootCauses"),
+                    weakTopics = json.strList("weakTopics"),
+                    correctiveActions = json.strList("correctiveActions"),
+                    drillFocus = json.str("drillFocus").trim()
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(sanitizeFailure(e, cfg))
+        }
+    }
+
+    suspend fun generatePersonalizedRevisionPlan(
+        bookTitle: String,
+        chapters: List<Chapter>,
+        weakTopics: List<String>,
+        dailyStudyMinutes: Int,
+        examDaysAway: Int,
+        responseLanguage: AppLanguage = AppLanguage.ENGLISH
+    ): Result<RevisionPlanResult> {
+        val cfg = configProvider()
+        return try {
+            val langHint = languageDirective(responseLanguage)
+            val chaptersDigest = chapters.sortedBy { it.chapterNumber }.joinToString("\n") { ch ->
+                "Ch.${ch.chapterNumber} \"${ch.title}\" (pp.${ch.startPage}-${ch.endPage}) — mastery ${ch.masteryScore}%, est ${ch.estimatedStudyMinutes}m"
+            }
+            val prompt = """
+                Create a realistic personalized revision plan for "$bookTitle".
+                $langHint
+                Daily study budget: ${dailyStudyMinutes.coerceIn(15, 360)} minutes/day.
+                Days until exam: ${examDaysAway.coerceIn(1, 60)} days.
+                Priority weak topics: ${weakTopics.ifEmpty { listOf("General chapter mastery") }.joinToString(", ")}.
+
+                CHAPTERS:
+                $chaptersDigest
+
+                Return ONLY valid JSON:
+                {
+                  "summary": "2-3 sentence strategy summary",
+                  "focusAreas": ["priority area strings"],
+                  "studyCoachTip": "one concise coaching reminder",
+                  "steps": [
+                    {
+                      "dayLabel": "Day 1",
+                      "topic": "topic or chapter focus",
+                      "chapterNumber": 1,
+                      "taskType": "REVISION|PRACTICE|FLASHCARD|EXAM",
+                      "durationMinutes": 35,
+                      "goal": "specific measurable goal",
+                      "priority": "HIGH|MEDIUM|URGENT"
+                    }
+                  ]
+                }
+            """.trimIndent()
+            val response = router.generateText(
+                request = AiTextRequest(
+                    prompt = prompt,
+                    systemPrompt = "You are SŌRA's adaptive study planner. Respond strictly with valid JSON.",
+                    jsonMode = true
+                ),
+                config = cfg
+            )
+            _lastAiResponse.value = response
+            val json = SoraJson.parseObject(SoraJson.extractJsonPayload(response.text))
+            val steps = (json.arr("steps")?.items ?: emptyList()).mapNotNull { item ->
+                val obj = item as? JsonObj ?: return@mapNotNull null
+                val topic = obj.str("topic").trim()
+                if (topic.isBlank()) null
+                else RevisionPlanStep(
+                    dayLabel = obj.str("dayLabel", "Day 1"),
+                    topic = topic,
+                    chapterNumber = obj.intVal("chapterNumber", 1).toLong().coerceAtLeast(1L),
+                    taskType = obj.str("taskType", "REVISION").uppercase().let {
+                        if (it in listOf("STUDY", "REVISION", "EXAM")) it else "REVISION"
+                    },
+                    durationMinutes = obj.intVal("durationMinutes", 30).coerceIn(10, 240),
+                    goal = obj.str("goal"),
+                    priority = obj.str("priority", "HIGH").uppercase().let {
+                        if (it in listOf("LOW", "MEDIUM", "HIGH", "URGENT")) it else "HIGH"
+                    }
+                )
+            }
+            Result.success(
+                RevisionPlanResult(
+                    summary = json.str("summary").trim(),
+                    focusAreas = json.strList("focusAreas"),
+                    steps = steps,
+                    studyCoachTip = json.str("studyCoachTip").trim()
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(sanitizeFailure(e, cfg))
+        }
+    }
+
+    suspend fun compareConcepts(
+        bookTitle: String,
+        conceptA: String,
+        conceptB: String,
+        passagesSnippet: String,
+        responseLanguage: AppLanguage = AppLanguage.ENGLISH
+    ): Result<String> {
+        val cfg = configProvider()
+        return try {
+            val langHint = languageDirective(responseLanguage)
+            val prompt = """
+                Book: "$bookTitle".
+                Compare and contrast "$conceptA" vs "$conceptB":
+                1) Core definition of each
+                2) Key similarities
+                3) Key differences (bullet comparison or structured table)
+                4) When to apply each / common confusion to avoid
+                $langHint
+                Anchor comparison in the textbook excerpt below and distinguish textbook facts from helpful supplementary clarity.
+
+                EXCERPT:
+                ${passagesSnippet.take(10000)}
+            """.trimIndent()
+            val response = router.generateText(
+                request = AiTextRequest(prompt = prompt),
+                config = cfg
+            )
+            _lastAiResponse.value = response
+            val out = response.text.trim()
+            if (out.isBlank()) Result.failure(AiError.EmptyResponseError(response.provider))
+            else Result.success(out)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(sanitizeFailure(e, cfg))
+        }
+    }
+
+    suspend fun assistStudySession(
+        action: StudyAssistantAction,
+        userPrompt: String,
+        bookTitle: String,
+        chapterLabel: String,
+        pageNumber: Long,
+        contextSnippet: String,
+        questionContext: String = "",
+        responseLanguage: AppLanguage = AppLanguage.ENGLISH
+    ): Result<String> {
+        val cfg = configProvider()
+        return try {
+            val langHint = languageDirective(responseLanguage)
+            val actionDirective = when (action) {
+                StudyAssistantAction.QA -> "Answer the student's textbook question accurately with [Page X] citations where supported by the excerpt."
+                StudyAssistantAction.EXPLAIN_CHAPTER -> "Explain the active chapter's core intuition, structure, and key examples step-by-step."
+                StudyAssistantAction.SIMPLIFY_CONCEPT -> "Break down the difficult concept using plain language, intuitive analogies, and concrete mini-examples."
+                StudyAssistantAction.STEP_BY_STEP_PROBLEM -> "Walk through the problem step-by-step: Given values, relevant rule/formula, intermediate substitutions, and sanity verification."
+                StudyAssistantAction.SESSION_COACHING -> "Act as a focused study session coach: summarize what to tackle next in 25 minutes, checkpoint questions to verify understanding, and how to retain it."
+                StudyAssistantAction.COMPARE_CONCEPTS -> "Compare the concepts clearly with similarities, differences, and exam traps."
+                else -> "Provide focused academic assistance tailored to this study context."
+            }
+            val prompt = """
+                Active Scope — Book: "$bookTitle" | Chapter: $chapterLabel | Page: $pageNumber.
+                Mode: $actionDirective
+                $langHint
+                ${if (questionContext.isNotBlank()) "ACTIVE QUESTION CONTEXT:\n${questionContext.take(1500)}\n" else ""}
+                ${if (contextSnippet.isNotBlank()) "TEXTBOOK EXCERPT:\n${contextSnippet.take(12000)}\n" else ""}
+                STUDENT REQUEST:
+                ${userPrompt.ifBlank { actionDirective }}
+            """.trimIndent()
+            val response = router.generateText(
+                request = AiTextRequest(
+                    prompt = prompt,
+                    systemPrompt = "You are SŌRA's context-aware AI Study Assistant. Never fabricate citations or textbook facts not present in the excerpt."
+                ),
+                config = cfg
+            )
+            _lastAiResponse.value = response
+            val out = response.text.trim()
+            if (out.isBlank()) Result.failure(AiError.EmptyResponseError(response.provider))
+            else Result.success(out)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(sanitizeFailure(e, cfg))
+        }
+    }
+
+    suspend fun generateTargetedExamQuestions(
+        bookId: String,
+        bookTitle: String,
+        chapter: Chapter,
+        pages: List<BookPageContent>,
+        difficulty: String,
+        focusTopic: String,
+        count: Int = 8,
+        responseLanguage: AppLanguage = AppLanguage.ENGLISH
+    ): Result<List<QuestionItem>> {
+        val requestedTypes = listOf("MCQ", "TRUE_FALSE", "SHORT_ANSWER", "APPLICATION")
+        val hint = buildString {
+            append("Difficulty=${difficulty.uppercase()}")
+            if (focusTopic.isNotBlank()) append(" | Focus strictly on topic: $focusTopic")
+        }
+        return generateQuestionsForChapter(
+            bookId = bookId,
+            bookTitle = bookTitle,
+            chapter = chapter,
+            pages = pages,
+            requestedTypes = requestedTypes,
+            count = count.coerceIn(3, 25),
+            difficultyHint = hint,
+            responseLanguage = responseLanguage
+        )
     }
 
     private fun languageDirective(language: AppLanguage): String = when (language) {

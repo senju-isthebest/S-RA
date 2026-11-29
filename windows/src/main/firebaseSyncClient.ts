@@ -1,4 +1,6 @@
 import type {
+  AiProviderConfig,
+  AppLanguage,
   AuthSession,
   Book,
   FirebaseDesktopConfig,
@@ -432,21 +434,44 @@ export class FirebaseDesktopClient {
     }
   }
 
-  async pullWorkspace(session: AuthSession | null): Promise<{ books: Book[]; notes: StudyNote[] }> {
+  async pullWorkspace(session: AuthSession | null): Promise<{
+    books: Book[];
+    notes: StudyNote[];
+    preferences?: {
+      language: AppLanguage;
+      clientUpdatedAtMillis: number;
+      aiConfig: Partial<AiProviderConfig>;
+    };
+  }> {
     assertReady(session, this.cfg);
     const uid = encodeURIComponent(session.uid);
-    const [bookDocs, noteDocs] = await Promise.all([
+    const [bookDocs, noteDocs, prefDocs] = await Promise.all([
       this.listDocs(session.idToken, `users/${uid}/books`),
-      this.listDocs(session.idToken, `users/${uid}/notes`)
+      this.listDocs(session.idToken, `users/${uid}/notes`),
+      this.listDocs(session.idToken, `users/${uid}/preferences`)
     ]);
 
     const books: Book[] = [];
     for (const bd of bookDocs) {
       const f = bd.fields;
-      const pageDocs = await this.listDocs(session.idToken, `users/${uid}/books/${encodeURIComponent(bd.id)}/pages`);
+      const bEnc = encodeURIComponent(bd.id);
+      const [pageDocs, chapterDocs] = await Promise.all([
+        this.listDocs(session.idToken, `users/${uid}/books/${bEnc}/pages`),
+        this.listDocs(session.idToken, `users/${uid}/books/${bEnc}/chapters`)
+      ]);
       const pages = pageDocs
         .map((pd) => ({ pageNumber: Math.max(1, Number(pd.fields.pageNumber ?? 1)), text: String(pd.fields.text ?? '') }))
         .sort((a, b) => a.pageNumber - b.pageNumber);
+      const parsedChapters = chapterDocs
+        .map((cd, idx) => ({
+          id: cd.id,
+          chapterNumber: Math.max(1, Number(cd.fields.chapterNumber ?? idx + 1) || idx + 1),
+          title: String(cd.fields.title ?? `Chapter ${idx + 1}`),
+          startPage: Math.max(1, Number(cd.fields.startPage ?? 1) || 1),
+          endPage: Math.max(1, Number(cd.fields.endPage ?? (f.totalPages ?? pages.length)) || 1),
+          summary: String(cd.fields.summary ?? '') || undefined
+        }))
+        .sort((a, b) => a.chapterNumber - b.chapterNumber);
       let hlMap: Record<number, string[]> = {};
       try {
         const parsed = JSON.parse(String(f.highlightsJson ?? '{}')) as Record<string, unknown>;
@@ -466,15 +491,18 @@ export class FirebaseDesktopClient {
         lastUpdatedMillis: Number(f.updatedAt ?? Date.now()),
         bookmarkedPages: Array.isArray(f.bookmarkedPages) ? f.bookmarkedPages.map(Number) : [],
         highlightsByPage: hlMap,
-        chapters: [
-          {
-            id: `${bd.id}_ch1`,
-            chapterNumber: 1,
-            title: String(f.title ?? 'Chapter 1'),
-            startPage: 1,
-            endPage: Math.max(1, Number(f.totalPages ?? pages.length) || 1)
-          }
-        ],
+        chapters:
+          parsedChapters.length > 0
+            ? parsedChapters
+            : [
+                {
+                  id: `${bd.id}_ch1`,
+                  chapterNumber: 1,
+                  title: String(f.title ?? 'Chapter 1'),
+                  startPage: 1,
+                  endPage: Math.max(1, Number(f.totalPages ?? pages.length) || 1)
+                }
+              ],
         pages: pages.length > 0 ? pages : [{ pageNumber: 1, text: String(f.overview ?? '') }]
       });
     }
@@ -488,7 +516,21 @@ export class FirebaseDesktopClient {
       updatedAtMillis: Number(nd.fields.updatedAt ?? Date.now())
     }));
 
-    return { books, notes };
+    const appPref = prefDocs.find((p) => p.id === 'app')?.fields;
+    const preferences = appPref
+      ? {
+          language: (appPref.languageCode === 'ar' ? 'ar' : 'en') as AppLanguage,
+          clientUpdatedAtMillis: Number(appPref.clientUpdatedAtMillis ?? 0),
+          aiConfig: {
+            strategy: String(appPref.aiStrategy ?? 'AUTO') as AiProviderConfig['strategy'],
+            ollamaModel: String(appPref.ollamaModel ?? 'llama3.2:3b'),
+            geminiModel: String(appPref.geminiModel ?? 'gemini-3-flash-preview'),
+            timeoutMs: Number(appPref.aiTimeoutMs ?? 30000)
+          }
+        }
+      : undefined;
+
+    return { books, notes, preferences };
   }
 
   async deleteAllCloudUserData(session: AuthSession | null): Promise<{ ok: boolean; errors: string[] }> {

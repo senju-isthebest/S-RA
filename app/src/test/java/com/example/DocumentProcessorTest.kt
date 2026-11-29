@@ -13,7 +13,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -61,5 +65,46 @@ class DocumentProcessorTest {
         assertFalse("Oversized copy must not create destination file", largeTarget.exists())
         val leftoverTemps = dir.listFiles { _, name -> name.endsWith(".tmp") }.orEmpty()
         assertTrue("No temp files should remain after size rejection", leftoverTemps.isEmpty())
+    }
+
+    @Test
+    fun `document processor isolates cached books by storageScopeUid`() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val dpA = DocumentProcessor(ctx, SoraAiService(), storageScopeUid = "uid_alpha")
+        val dpB = DocumentProcessor(ctx, SoraAiService(), storageScopeUid = "uid_beta")
+
+        dpA.savePages("book_1", listOf(com.example.data.model.BookPageContent(1, "Alpha private page", "TEXT")))
+        dpB.savePages("book_1", listOf(com.example.data.model.BookPageContent(1, "Beta private page", "TEXT")))
+
+        assertEquals("Alpha private page", dpA.loadPages("book_1").single().text)
+        assertEquals("Beta private page", dpB.loadPages("book_1").single().text)
+
+        dpA.clearAllBooksCache()
+        assertTrue(dpA.loadPages("book_1").isEmpty())
+        assertEquals("Beta private page", dpB.loadPages("book_1").single().text)
+        dpB.clearAllBooksCache()
+    }
+
+    @Test
+    fun `readZipEntryBounded rejects oversized zip entries to prevent zip bombs`() {
+        val dp = processor()
+        val zipBytes = ByteArrayOutputStream().use { baos ->
+            ZipOutputStream(baos).use { zos ->
+                zos.putNextEntry(ZipEntry("word/document.xml"))
+                zos.write(ByteArray(2048) { 'A'.code.toByte() })
+                zos.closeEntry()
+            }
+            baos.toByteArray()
+        }
+        ZipInputStream(ByteArrayInputStream(zipBytes)).use { zis ->
+            zis.nextEntry
+            var threw = false
+            try {
+                dp.readZipEntryBounded(zis, maxBytes = 512L)
+            } catch (_: IllegalStateException) {
+                threw = true
+            }
+            assertTrue("Expected readZipEntryBounded to reject entry exceeding maxBytes", threw)
+        }
     }
 }

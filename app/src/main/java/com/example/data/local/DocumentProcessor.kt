@@ -30,6 +30,7 @@ import java.util.zip.ZipInputStream
 
 private const val TAG = "DocumentProcessor"
 internal const val MAX_INGEST_BYTES = 50L * 1024 * 1024 // 50 MB ingestion safety limit
+internal const val MAX_XML_ENTRY_BYTES = 10L * 1024 * 1024 // 10 MB per XML entry cap
 
 data class IngestionResult(
     val localBookId: String,
@@ -43,11 +44,21 @@ data class IngestionResult(
 
 class DocumentProcessor(
     private val context: Context,
-    private val aiService: SoraAiService
+    private val aiService: SoraAiService,
+    private val storageScopeUid: String = ""
 ) {
+    private fun booksRootDir(): File {
+        val folderName = if (storageScopeUid.isBlank()) {
+            "books"
+        } else {
+            "books_${InputValidator.sanitizeFileName(storageScopeUid, "user")}"
+        }
+        return File(context.filesDir, folderName)
+    }
+
     private fun bookDir(localBookId: String): File {
         val safeId = InputValidator.sanitizeFileName(localBookId, "book_default")
-        return File(context.filesDir, "books/$safeId").apply { mkdirs() }
+        return File(booksRootDir(), safeId).apply { mkdirs() }
     }
 
     fun getLocalFile(localBookId: String, fileName: String): File {
@@ -62,12 +73,12 @@ class DocumentProcessor(
 
     fun deleteBookCache(localBookId: String): Boolean {
         val safeId = InputValidator.sanitizeFileName(localBookId, "book_default")
-        val dir = File(context.filesDir, "books/$safeId")
+        val dir = File(booksRootDir(), safeId)
         return if (dir.exists()) dir.deleteRecursively() else true
     }
 
     fun clearAllBooksCache(): Boolean {
-        val root = File(context.filesDir, "books")
+        val root = booksRootDir()
         return if (root.exists()) root.deleteRecursively() else true
     }
 
@@ -314,7 +325,11 @@ class DocumentProcessor(
             val bitmap = if (sourceType == "PDF") {
                 renderPdfPageBitmap(localBookId, fileName, pageNum - 1, maxWidth = 1280)
             } else if (sourceType == "IMAGE") {
-                loadStoredImageBitmap(localBookId, fileName)
+                loadStoredImageBitmap(localBookId, fileName)?.let { raw ->
+                    val scaled = scaleBitmapForAi(raw, 1600)
+                    if (scaled !== raw) raw.recycle()
+                    scaled
+                }
             } else null
 
             if (bitmap == null) {
@@ -465,8 +480,9 @@ class DocumentProcessor(
                 var entry = zis.nextEntry
                 while (entry != null) {
                     if (entry.name == "word/document.xml") {
+                        val bytes = readZipEntryBounded(zis, MAX_XML_ENTRY_BYTES)
                         val parser = Xml.newPullParser()
-                        parser.setInput(zis, "UTF-8")
+                        parser.setInput(bytes.inputStream(), "UTF-8")
                         var event = parser.eventType
                         while (event != XmlPullParser.END_DOCUMENT) {
                             when (event) {
@@ -521,7 +537,7 @@ class DocumentProcessor(
                     val match = slideRegex.matchEntire(entry.name)
                     if (match != null) {
                         val slideNum = match.groupValues[1].toIntOrNull() ?: 1
-                        val bytes = zis.readBytes()
+                        val bytes = readZipEntryBounded(zis, MAX_XML_ENTRY_BYTES)
                         val parser = Xml.newPullParser()
                         parser.setInput(bytes.inputStream(), "UTF-8")
                         val sb = StringBuilder()
@@ -789,6 +805,22 @@ class DocumentProcessor(
         } catch (_: Exception) {
             null
         }
+    }
+
+    internal fun readZipEntryBounded(zis: ZipInputStream, maxBytes: Long = MAX_XML_ENTRY_BYTES): ByteArray {
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val read = zis.read(buf)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) {
+                throw IllegalStateException("Archive XML entry exceeds maximum safe size limit.")
+            }
+            out.write(buf, 0, read)
+        }
+        return out.toByteArray()
     }
 
     private fun scaleBitmapForAi(bitmap: Bitmap, maxDim: Int): Bitmap {

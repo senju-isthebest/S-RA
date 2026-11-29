@@ -18,7 +18,9 @@ export const ALLOWED_IPC_CHANNELS = [
   'sora:authSignOut',
   'sora:authDeleteAccount',
   'sora:retryDeadLetters',
-  'sora:syncNow'
+  'sora:syncNow',
+  'sora:upsertNote',
+  'sora:deleteNote'
 ] as const;
 
 contextBridge.exposeInMainWorld('soraDesktop', {
@@ -40,5 +42,7 @@ contextBridge.exposeInMainWorld('soraDesktop', {
   authSignOut: () => ipcRenderer.invoke('sora:authSignOut'),
   authDeleteAccount: (confirmText: string) => ipcRenderer.invoke('sora:authDeleteAccount', confirmText),
   retryDeadLetters: () => ipcRenderer.invoke('sora:retryDeadLetters'),
-  syncNow: () => ipcRenderer.invoke('sora:syncNow')
+  syncNow: () => ipcRenderer.invoke('sora:syncNow'),
+  upsertNote: (note: unknown) => ipcRenderer.invoke('sora:upsertNote', note),
+  deleteNote: (noteId: string) => ipcRenderer.invoke('sora:deleteNote', noteId)
 });

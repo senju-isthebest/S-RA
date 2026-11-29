@@ -407,6 +407,24 @@ class SoraRepository(
         }
     }
 
+    suspend fun fetchChapters(bookId: String): Result<List<Chapter>> {
+        var path = "users/unauth/books/$bookId/chapters"
+        return try {
+            val uid = requireUserId()
+            val col = userDoc(uid).collection("books").document(bookId).collection("chapters")
+            path = col.path
+            val snap = col.get().await()
+            val list = snap.toObjects(Chapter::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .sortedBy { it.chapterNumber }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun addGlossaryEntries(bookId: String, entries: List<GlossaryEntry>): Result<Unit> {
         if (entries.isEmpty()) return Result.success(Unit)
         var path = "users/unauth/books/$bookId/glossary"
@@ -540,6 +558,65 @@ class SoraRepository(
 
     suspend fun updateExamProgress(examId: String, fields: Map<String, Any>): Result<Unit> =
         updateDoc("exams", examId, fields)
+
+    suspend fun upsertExam(examId: String, fields: Map<String, Any>): Result<Unit> {
+        var path = "users/unauth/exams/$examId"
+        return try {
+            val uid = requireUserId()
+            require(examId.isNotBlank()) { "Exam ID cannot be blank" }
+            val ref = userDoc(uid).collection("exams").document(examId)
+            path = ref.path
+            val existing = ref.get().await()
+            if (existing.exists()) {
+                if (existing.getString("status") == "SUBMITTED") {
+                    return Result.success(Unit)
+                }
+                val allowedUpdateKeys = setOf(
+                    "status", "answersJson", "flaggedQuestionIds", "score",
+                    "percentage", "correctCount", "incorrectCount", "unansweredCount",
+                    "timeSpentSeconds", "analyticsJson", "recommendedRevision"
+                )
+                val updatePayload = fields.filterKeys { it in allowedUpdateKeys }.toMutableMap().apply {
+                    put("updatedAt", FieldValue.serverTimestamp())
+                }
+                ref.update(updatePayload).await()
+            } else {
+                val allowedCreateKeys = setOf(
+                    "title", "preset", "bookIds", "questionIds", "durationMinutes",
+                    "totalMarks", "allowRevisit", "showExplanationEach", "status",
+                    "answersJson", "flaggedQuestionIds", "score", "percentage",
+                    "correctCount", "incorrectCount", "unansweredCount",
+                    "timeSpentSeconds", "analyticsJson", "recommendedRevision"
+                )
+                val createPayload = fields.filterKeys { it in allowedCreateKeys }.toMutableMap().apply {
+                    putIfAbsent("title", "SŌRA Exam")
+                    putIfAbsent("preset", "CUSTOM")
+                    putIfAbsent("bookIds", emptyList<String>())
+                    putIfAbsent("questionIds", emptyList<String>())
+                    putIfAbsent("durationMinutes", 20L)
+                    putIfAbsent("totalMarks", 10L)
+                    putIfAbsent("allowRevisit", true)
+                    putIfAbsent("showExplanationEach", false)
+                    putIfAbsent("status", "SUBMITTED")
+                    putIfAbsent("score", 0L)
+                    putIfAbsent("percentage", 0.0)
+                    putIfAbsent("correctCount", 0L)
+                    putIfAbsent("incorrectCount", 0L)
+                    putIfAbsent("unansweredCount", 0L)
+                    putIfAbsent("timeSpentSeconds", 0L)
+                    put("createdAt", FieldValue.serverTimestamp())
+                    put("updatedAt", FieldValue.serverTimestamp())
+                }
+                ref.set(createPayload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
 
     // --- NOTES ---
     suspend fun createNote(note: StudyNote): Result<String> = createDoc("notes", note.toCreateMap())

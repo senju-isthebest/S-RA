@@ -32,6 +32,7 @@ private class FakeSyncBackend(
 ) : SyncEngineBackend {
     val pushedFieldUpdates = mutableListOf<Pair<String, Map<String, Any>>>()
     val pushedPrefs = mutableListOf<SyncedUserPreferences>()
+    val submittedExams = mutableListOf<Pair<String, Map<String, Any>>>()
     var updateCallCount = 0
 
     override suspend fun pushBookPages(bookId: String, localBookId: String): Result<Unit> = Result.success(Unit)
@@ -52,7 +53,10 @@ private class FakeSyncBackend(
 
     override suspend fun upsertNote(noteId: String?, note: StudyNote): Result<String> = Result.success(noteId ?: "n1")
     override suspend fun deleteNote(noteId: String): Result<Unit> = Result.success(Unit)
-    override suspend fun submitExamFields(examId: String, fields: Map<String, Any>): Result<Unit> = Result.success(Unit)
+    override suspend fun submitExamFields(examId: String, fields: Map<String, Any>): Result<Unit> {
+        submittedExams.add(examId to fields)
+        return Result.success(Unit)
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -297,5 +301,35 @@ class CloudSyncManagerTest {
         )
         assertEquals(1, otherManager.getPendingOperations().size)
         assertEquals(0, manager.getPendingOperations().size)
+    }
+
+    @Test
+    fun `submit exam sync queues and executes offline-created exams with full create fields`() = runTest {
+        val dir = tempFolder.newFolder("offline_exam_sync")
+        val backend = FakeSyncBackend()
+        val manager = CloudSyncManager(
+            uid = "student_offline_1",
+            filesDir = dir,
+            backend = backend,
+            documentProcessor = docProcessor(),
+            connectivityProvider = object : NetworkConnectivityProvider {
+                override fun isOnline(): Boolean = true
+            },
+            delayFn = {}
+        )
+
+        val res = manager.enqueueOrRun(
+            op = OfflineSyncOperation(
+                opType = SyncOpType.SUBMIT_EXAM,
+                entityId = "offline_1234abcd",
+                payloadJson = """{"title":"Midterm Quiz","preset":"CHAPTER_TEST","status":"SUBMITTED","score":9,"totalMarks":10,"percentage":90.0}"""
+            ),
+            localOnlyPrivacyMode = false
+        )
+        assertTrue(res.isSuccess)
+        assertEquals(1, backend.submittedExams.size)
+        assertEquals("offline_1234abcd", backend.submittedExams.first().first)
+        assertEquals("Midterm Quiz", backend.submittedExams.first().second["title"])
+        assertEquals("SUBMITTED", backend.submittedExams.first().second["status"])
     }
 }
