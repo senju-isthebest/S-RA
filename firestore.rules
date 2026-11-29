@@ -293,8 +293,10 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow get: if isOwner(userId) && isValidId(userId);
-      allow list: if false;
+      // Owner claim grants read-only access to account profile documents only.
+      // Nested student content remains protected by each subcollection's owner-only rules.
+      allow get: if (isOwner(userId) || (isSignedIn() && request.auth.token.owner == true)) && isValidId(userId);
+      allow list: if isSignedIn() && request.auth.token.owner == true;
       allow create: if isOwner(userId) && isValidId(userId) &&
                        incoming().userId == userId &&
                        incoming().keys().hasAll(['userId', 'displayName', 'studyStreakDays', 'weeklyStudyMinutes', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&

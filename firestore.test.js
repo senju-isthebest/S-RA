@@ -710,3 +710,30 @@ test("Adversarial semantic invariants, list element types, and cross-user delete
   );
 });
 
+
+
+test("Owner claim can list account profiles but cannot read private student subcollections", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Alice",
+      email: "alice@example.edu",
+      studyStreakDays: 4,
+      weeklyStudyMinutes: 90,
+      dailyGoalMinutes: 60,
+      createdAt: new Date(Date.now() - 10000),
+      updatedAt: new Date(Date.now() - 5000),
+    });
+    await context.firestore().collection("users").doc(ALICE_UID)
+      .collection("notes").doc("private_note").set({ title: "Private" });
+  });
+
+  const ownerDb = testEnv.authenticatedContext("sora_owner", { owner: true }).firestore();
+  const regularDb = testEnv.authenticatedContext(BOB_UID).firestore();
+
+  await assertSucceeds(ownerDb.collection("users").get());
+  await assertSucceeds(ownerDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(ownerDb.collection("users").doc(ALICE_UID).collection("notes").get());
+  await assertFails(regularDb.collection("users").get());
+  await assertFails(regularDb.collection("users").doc(ALICE_UID).get());
+});
