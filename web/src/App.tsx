@@ -893,7 +893,7 @@ export default function App() {
       )}
 
       {activeTab === 'owner' && authSession && (
-        <OwnerDashboard session={authSession} config={firebaseEnv} />
+        <OwnerDashboard session={authSession} config={firebaseEnv} lang={lang} />
       )}
 
       {activeTab === 'dashboard' && (
