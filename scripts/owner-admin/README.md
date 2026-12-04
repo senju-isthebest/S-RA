@@ -4,7 +4,7 @@ This utility grants or revokes the Firebase custom claim used by the read-only O
 
 ## Requirements
 
-- Node.js 20 or newer
+- Node.js 22 or newer
 - A Google Cloud service-account JSON file with permission to manage Firebase Authentication users (Firebase Authentication Admin)
 - The service-account JSON must remain outside this repository. Never paste it into chat or commit it.
 

@@ -1,4 +1,12 @@
-import type { AiStrategy, DesktopWorkspaceState, QuestionItem } from '../shared/models.js';
+import type {
+  AiStrategy,
+  DesktopWorkspaceState,
+  ExportDocType,
+  QuestionItem,
+  StudyAssistantAction,
+  SummaryDetailLevel,
+  TutorApproach
+} from '../shared/models.js';
 
 export const ALLOWED_SECRET_KEYS = new Set([
   'gemini_api_key',
@@ -12,6 +20,50 @@ const VALID_STRATEGIES = new Set<AiStrategy>([
   'GEMINI_FIRST',
   'OLLAMA_ONLY',
   'GEMINI_ONLY'
+]);
+
+const VALID_EXPORT_TYPES = new Set<ExportDocType>([
+  'STUDY_NOTES',
+  'TEXTBOOK_SUMMARY',
+  'GENERATED_EXAM',
+  'EXAM_ANSWER_KEY',
+  'FLASHCARDS',
+  'STUDY_PROGRESS_REPORT',
+  'CHAPTER_SUMMARY',
+  'LEARNING_ANALYTICS',
+  'REVISION_PLAN'
+]);
+
+const VALID_ASSISTANT_ACTIONS = new Set<StudyAssistantAction>([
+  'QA',
+  'EXPLAIN_CHAPTER',
+  'SIMPLIFY_CONCEPT',
+  'CONFIGURABLE_SUMMARY',
+  'COMPARE_CONCEPTS',
+  'STEP_BY_STEP_PROBLEM',
+  'MISTAKE_ANALYSIS',
+  'REVISION_PLAN',
+  'TARGETED_EXAM',
+  'SESSION_COACHING',
+  'SOCRATIC_TUTOR'
+]);
+
+const VALID_TUTOR_APPROACHES = new Set<TutorApproach>([
+  'SOCRATIC',
+  'STEP_BY_STEP',
+  'EXAMPLES',
+  'EXPLAIN_SIMPLY',
+  'EXAM_PREP',
+  'MISCONCEPTION_CORRECTION',
+  'COMPARE_CONCEPTS',
+  'RESEARCH_ASSISTANCE'
+]);
+
+const VALID_SUMMARY_LEVELS = new Set<SummaryDetailLevel>([
+  'BRIEF',
+  'STANDARD',
+  'DEEP',
+  'EXAM_REVISION'
 ]);
 
 export function validateSecretKeyName(keyName: unknown): string {
@@ -34,6 +86,7 @@ export function validateWorkspaceStateInput(input: unknown): DesktopWorkspaceSta
   const raw = input as Record<string, unknown>;
   const language = raw.language === 'ar' ? 'ar' : raw.language === 'en' ? 'en' : null;
   if (!language) throw new Error('Invalid language value');
+  const theme = raw.theme === 'light' ? 'light' : 'dark';
 
   const privacy = typeof raw.localOnlyPrivacyMode === 'boolean' ? raw.localOnlyPrivacyMode : false;
   const rawAi = (raw.aiConfig && typeof raw.aiConfig === 'object' ? raw.aiConfig : {}) as Record<string, unknown>;
@@ -129,7 +182,8 @@ export function validateWorkspaceStateInput(input: unknown): DesktopWorkspaceSta
       attempts: Number.isFinite(Number(q.attempts)) ? Math.max(0, Math.min(10_000, Math.floor(Number(q.attempts)))) : undefined,
       correctCount: Number.isFinite(Number(q.correctCount)) ? Math.max(0, Math.min(10_000, Math.floor(Number(q.correctCount)))) : undefined,
       incorrectCount: Number.isFinite(Number(q.incorrectCount)) ? Math.max(0, Math.min(10_000, Math.floor(Number(q.incorrectCount)))) : undefined,
-      mistakeResolved: typeof q.mistakeResolved === 'boolean' ? q.mistakeResolved : undefined
+      mistakeResolved: typeof q.mistakeResolved === 'boolean' ? q.mistakeResolved : undefined,
+      lastAttemptAtMillis: Number.isFinite(Number(q.lastAttemptAtMillis)) ? Number(q.lastAttemptAtMillis) : undefined
     });
   }
 
@@ -138,9 +192,14 @@ export function validateWorkspaceStateInput(input: unknown): DesktopWorkspaceSta
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
     const f = item as Record<string, unknown>;
     if (typeof f.id !== 'string' || typeof f.front !== 'string' || typeof f.back !== 'string') continue;
-    const rating = f.lastRating === 'EASY' || f.lastRating === 'GOOD' || f.lastRating === 'HARD' || f.lastRating === 'UNSEEN'
-      ? f.lastRating
-      : undefined;
+    const rating =
+      f.lastRating === 'EASY' ||
+      f.lastRating === 'MEDIUM' ||
+      f.lastRating === 'GOOD' ||
+      f.lastRating === 'HARD' ||
+      f.lastRating === 'UNSEEN'
+        ? f.lastRating
+        : undefined;
     flashcards.push({
       id: f.id.slice(0, 160),
       bookId: typeof f.bookId === 'string' ? f.bookId.slice(0, 160) : 'general',
@@ -235,6 +294,7 @@ export function validateWorkspaceStateInput(input: unknown): DesktopWorkspaceSta
 
   return {
     language,
+    theme,
     localOnlyPrivacyMode: privacy,
     settingsUpdatedAtMillis: Number(raw.settingsUpdatedAtMillis ?? Date.now()) || Date.now(),
     aiConfig: {
@@ -317,5 +377,99 @@ export function validateNoteInput(input: unknown): DesktopWorkspaceState['notes'
     title: n.title.trim().slice(0, 200),
     contentMarkdown: typeof n.contentMarkdown === 'string' ? n.contentMarkdown.slice(0, 30_000) : '',
     updatedAtMillis: Number(n.updatedAtMillis ?? Date.now()) || Date.now()
+  };
+}
+
+export interface ValidatedExportPdfSpec {
+  docType: ExportDocType;
+  bookId?: string;
+  chapterNumber?: number;
+  examId?: string;
+  studentName: string;
+}
+
+export function validateExportPdfSpec(input: unknown): ValidatedExportPdfSpec {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error('Invalid PDF export request');
+  }
+  const r = input as Record<string, unknown>;
+  const rawType = typeof r.docType === 'string' ? r.docType : '';
+  if (!VALID_EXPORT_TYPES.has(rawType as ExportDocType)) {
+    throw new Error(`Unsupported export document type: ${rawType}`);
+  }
+  return {
+    docType: rawType as ExportDocType,
+    bookId: typeof r.bookId === 'string' && r.bookId.trim() ? r.bookId.trim().slice(0, 160) : undefined,
+    chapterNumber: Number.isFinite(Number(r.chapterNumber))
+      ? Math.max(1, Math.min(500, Math.floor(Number(r.chapterNumber))))
+      : undefined,
+    examId: typeof r.examId === 'string' && r.examId.trim() ? r.examId.trim().slice(0, 160) : undefined,
+    studentName: typeof r.studentName === 'string' ? r.studentName.trim().slice(0, 120) : ''
+  };
+}
+
+export interface ValidatedStudyAssistantInput {
+  action: StudyAssistantAction;
+  bookId?: string;
+  chapterNumber?: number;
+  pageNumber?: number;
+  userPrompt?: string;
+  secondConcept?: string;
+  summaryLevel?: SummaryDetailLevel;
+  difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | 'MIXED';
+  questionCount?: number;
+  tutorApproach?: TutorApproach;
+  tutorHistory?: Array<{ role: 'student' | 'tutor'; text: string }>;
+}
+
+export function validateStudyAssistantInput(input: unknown): ValidatedStudyAssistantInput {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error('Invalid study assistant request');
+  }
+  const r = input as Record<string, unknown>;
+  const action = typeof r.action === 'string' ? r.action : '';
+  if (!VALID_ASSISTANT_ACTIONS.has(action as StudyAssistantAction)) {
+    throw new Error(`Unsupported study assistant action: ${action}`);
+  }
+  const summaryLevel =
+    typeof r.summaryLevel === 'string' && VALID_SUMMARY_LEVELS.has(r.summaryLevel as SummaryDetailLevel)
+      ? (r.summaryLevel as SummaryDetailLevel)
+      : undefined;
+  const tutorApproach =
+    typeof r.tutorApproach === 'string' && VALID_TUTOR_APPROACHES.has(r.tutorApproach as TutorApproach)
+      ? (r.tutorApproach as TutorApproach)
+      : undefined;
+  const difficulty =
+    r.difficulty === 'EASY' || r.difficulty === 'MEDIUM' || r.difficulty === 'HARD' || r.difficulty === 'MIXED'
+      ? r.difficulty
+      : undefined;
+  const tutorHistory = Array.isArray(r.tutorHistory)
+    ? r.tutorHistory.slice(-12).flatMap((turn) => {
+        if (!turn || typeof turn !== 'object') return [];
+        const t = turn as Record<string, unknown>;
+        const role: 'student' | 'tutor' | null = t.role === 'student' ? 'student' : t.role === 'tutor' ? 'tutor' : null;
+        if (!role || typeof t.text !== 'string' || !t.text.trim()) return [];
+        return [{ role, text: t.text.slice(0, 4000) }];
+      })
+    : undefined;
+
+  return {
+    action: action as StudyAssistantAction,
+    bookId: typeof r.bookId === 'string' && r.bookId.trim() ? r.bookId.trim().slice(0, 160) : undefined,
+    chapterNumber: Number.isFinite(Number(r.chapterNumber))
+      ? Math.max(1, Math.min(500, Math.floor(Number(r.chapterNumber))))
+      : undefined,
+    pageNumber: Number.isFinite(Number(r.pageNumber))
+      ? Math.max(1, Math.min(5000, Math.floor(Number(r.pageNumber))))
+      : undefined,
+    userPrompt: typeof r.userPrompt === 'string' ? r.userPrompt.slice(0, 6000) : undefined,
+    secondConcept: typeof r.secondConcept === 'string' ? r.secondConcept.slice(0, 500) : undefined,
+    summaryLevel,
+    difficulty,
+    questionCount: Number.isFinite(Number(r.questionCount))
+      ? Math.max(2, Math.min(8, Math.floor(Number(r.questionCount))))
+      : undefined,
+    tutorApproach,
+    tutorHistory
   };
 }

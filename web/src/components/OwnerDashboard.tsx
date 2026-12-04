@@ -154,7 +154,7 @@ export function OwnerDashboard({ session, config, lang = 'en' }: {
       </header>
 
       {error && <div className="owner-error"><strong>!</strong><span>{error}</span></div>}
-      <div className="owner-section-heading"><div><span className="owner-section-kicker">{ar ? 'الصورة العامة' : 'AT A GLANCE'}</span><h2>{ar ? 'مؤشرات المنصة' : 'Platform overview'}</h2></div><span className="owner-updated-label"><span className="owner-live-dot" /> {ar ? 'بيانات مباشرة عند التحديث' : 'Live when refreshed'}</span></div>
+      <div className="owner-section-heading"><div><span className="owner-section-kicker">{ar ? 'الصورة العامة' : 'AT A GLANCE'}</span><h2>{ar ? 'مؤشرات المنصة' : 'Platform overview'}</h2></div><span className="owner-updated-label"><span className="owner-live-dot" /> {ar ? 'لقطة من ملفات الحسابات عند التحديث' : 'Account profile snapshot on refresh'}</span></div>
 
       <div className="owner-stat-grid">
         <article className="owner-stat-card owner-stat-violet"><div className="owner-stat-top"><span className="owner-stat-icon">♙</span><span className="owner-stat-caption">{ar ? 'إجمالي الحسابات' : 'TOTAL ACCOUNTS'}</span></div><strong>{busy && profiles.length === 0 ? '—' : profiles.length.toLocaleString(locale)}</strong><div className="owner-stat-foot"><span className="owner-stat-trend">↗ {newThisWeek}</span><span>{ar ? 'حساب جديد خلال 7 أيام' : 'new in the last 7 days'}</span></div><div className="owner-stat-decoration">01</div></article>

@@ -1,6 +1,6 @@
 appId: com.aistudio.sora.desktop
-productName: SŌRA
-copyright: Copyright © 2026 SŌRA Learning
+productName: SORA
+copyright: Copyright 2026 SORA Learning
 directories:
   output: release
 files:
@@ -9,6 +9,7 @@ files:
   - src/renderer/styles.css
   - package.json
 win:
+  icon: assets/sora.ico
   target:
     - target: nsis
       arch:

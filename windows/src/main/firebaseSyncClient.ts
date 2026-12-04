@@ -416,14 +416,14 @@ export class FirebaseDesktopClient {
       }
       case 'SYNC_PREFS': {
         await this.commitUpsert(session.idToken, `users/${uid}/preferences/app`, {
-          themeMode: 'DARK',
+          themeMode: payload.themeMode === 'LIGHT' ? 'LIGHT' : 'DARK',
           languageCode: String(payload.languageCode ?? 'en').slice(0, 10),
           pomodoroWorkMinutes: 25,
           pomodoroShortBreakMinutes: 5,
           pomodoroLongBreakMinutes: 15,
           ambientFocusSound: false,
           aiStrategy: String(payload.aiStrategy ?? 'AUTO').slice(0, 30),
-          aiFallbackEnabled: true,
+          aiFallbackEnabled: payload.aiFallbackEnabled !== false,
           ollamaModel: String(payload.ollamaModel ?? 'llama3.2:3b').slice(0, 100),
           geminiModel: String(payload.geminiModel ?? 'gemini-3-flash-preview').slice(0, 100),
           aiTimeoutMs: Math.max(5000, Math.min(180000, Number(payload.aiTimeoutMs ?? 30000) || 30000)),
@@ -439,6 +439,7 @@ export class FirebaseDesktopClient {
     notes: StudyNote[];
     preferences?: {
       language: AppLanguage;
+      theme: 'dark' | 'light';
       clientUpdatedAtMillis: number;
       aiConfig: Partial<AiProviderConfig>;
     };
@@ -520,9 +521,11 @@ export class FirebaseDesktopClient {
     const preferences = appPref
       ? {
           language: (appPref.languageCode === 'ar' ? 'ar' : 'en') as AppLanguage,
+          theme: (appPref.themeMode === 'LIGHT' ? 'light' : 'dark') as 'dark' | 'light',
           clientUpdatedAtMillis: Number(appPref.clientUpdatedAtMillis ?? 0),
           aiConfig: {
             strategy: String(appPref.aiStrategy ?? 'AUTO') as AiProviderConfig['strategy'],
+            fallbackEnabled: appPref.aiFallbackEnabled !== false,
             ollamaModel: String(appPref.ollamaModel ?? 'llama3.2:3b'),
             geminiModel: String(appPref.geminiModel ?? 'gemini-3-flash-preview'),
             timeoutMs: Number(appPref.aiTimeoutMs ?? 30000)

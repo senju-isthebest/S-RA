@@ -31,10 +31,7 @@ import com.example.domain.ExamBlueprint
 import com.example.domain.ExamEngine
 import com.example.ui.SoraViewModel
 import com.example.ui.components.*
-import com.example.ui.theme.SoraSoftBlue
-import com.example.ui.theme.SoraSuccess
-import com.example.ui.theme.SoraViolet
-import com.example.ui.theme.SoraWarning
+import com.example.ui.theme.SoraThemeTokens
 import kotlinx.coroutines.delay
 
 @Composable
@@ -170,7 +167,7 @@ private fun ExamBuilderAndHistoryTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            SoraSurfaceCard(accentBorder = SoraViolet, modifier = Modifier.fillMaxWidth()) {
+            SoraSurfaceCard(accentBorder = SoraThemeTokens.colors.accent, modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(stringResource(R.string.exams_builder_title), style = MaterialTheme.typography.titleMedium)
                     Text(
@@ -319,7 +316,7 @@ private fun ExamBuilderAndHistoryTab(
                         Text(preset.localizedLabel(), style = MaterialTheme.typography.titleSmall)
                         Text(preset.localizedDescription(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    SoraStatusBadge(stringResource(R.string.badge_q_min, subset.size, preset.durationMinutes), SoraSoftBlue)
+                    SoraStatusBadge(stringResource(R.string.badge_q_min, subset.size, preset.durationMinutes), SoraThemeTokens.colors.info)
                 }
             }
         }
@@ -329,9 +326,10 @@ private fun ExamBuilderAndHistoryTab(
                 SoraSectionHeader(title = stringResource(R.string.exams_history_title))
             }
             items(exams, key = { it.id }) { rec ->
+                val tokens = SoraThemeTokens.colors
                 SoraSurfaceCard(
                     onClick = { onOpenExam(rec.id) },
-                    accentBorder = if (rec.status == "SUBMITTED") SoraSuccess else SoraWarning,
+                    accentBorder = if (rec.status == "SUBMITTED") tokens.success else tokens.warning,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -350,7 +348,7 @@ private fun ExamBuilderAndHistoryTab(
                         if (rec.status == "SUBMITTED") {
                             SoraMasteryRing(progressPercent = rec.percentage.toInt(), size = 46.dp)
                         } else {
-                            SoraStatusBadge(stringResource(R.string.exams_resume), SoraWarning)
+                            SoraStatusBadge(stringResource(R.string.exams_resume), tokens.warning)
                         }
                     }
                 }
@@ -398,7 +396,7 @@ private fun MistakeNotebookTab(
                             Text(stringResource(R.string.mistake_book_ref, q.bookTitle.take(20), q.chapterNumber), style = MaterialTheme.typography.labelSmall)
                         }
                         Text(q.questionText, style = MaterialTheme.typography.titleSmall)
-                        Text(stringResource(R.string.qb_answer_prefix, q.correctAnswer), style = MaterialTheme.typography.bodySmall, color = SoraSuccess)
+                        Text(stringResource(R.string.qb_answer_prefix, q.correctAnswer), style = MaterialTheme.typography.bodySmall, color = SoraThemeTokens.colors.success)
                         if (q.explanation.isNotBlank()) {
                             Text(q.explanation, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -517,7 +515,7 @@ fun ExamSessionScreen(
                         Text(
                             stringResource(R.string.exam_time_left_str, clock, answersMap.size, examQuestions.size),
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (remainingSeconds < 60) MaterialTheme.colorScheme.error else SoraSoftBlue
+                            color = if (remainingSeconds < 60) SoraThemeTokens.colors.danger else SoraThemeTokens.colors.info
                         )
                     }
                 },
@@ -559,11 +557,12 @@ fun ExamSessionScreen(
                         itemsIndexed(examQuestions) { idx, item ->
                             val answered = !answersMap[item.id].isNullOrBlank()
                             val flagged = flaggedIds.contains(item.id)
+                            val tokens = SoraThemeTokens.colors
                             FilterChip(
                                 selected = idx == currentIdx,
                                 onClick = { currentIdx = idx },
                                 label = { Text("${idx + 1}${if (flagged) "*" else ""}") },
-                                colors = if (answered) FilterChipDefaults.filterChipColors(containerColor = SoraSuccess.copy(alpha = 0.2f)) else FilterChipDefaults.filterChipColors()
+                                colors = if (answered) FilterChipDefaults.filterChipColors(containerColor = tokens.success.copy(alpha = 0.16f)) else FilterChipDefaults.filterChipColors()
                             )
                         }
                     }
@@ -576,12 +575,13 @@ fun ExamSessionScreen(
 
                 LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     item {
+                        val tokens = SoraThemeTokens.colors
                         SoraSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        SoraStatusBadge(stringResource(R.string.exam_q_badge, currentIdx + 1, q.marks), SoraViolet)
-                                        SoraStatusBadge(localizedDifficulty(q.difficulty), SoraSoftBlue)
+                                        SoraStatusBadge(stringResource(R.string.exam_q_badge, currentIdx + 1, q.marks), tokens.accent)
+                                        SoraStatusBadge(localizedDifficulty(q.difficulty), tokens.info)
                                     }
                                     IconButton(onClick = {
                                         flaggedIds = if (isFlagged) flaggedIds - q.id else flaggedIds + q.id
@@ -589,7 +589,7 @@ fun ExamSessionScreen(
                                         Icon(
                                             if (isFlagged) Icons.Rounded.Flag else Icons.Rounded.OutlinedFlag,
                                             contentDescription = stringResource(R.string.cd_flag_question),
-                                            tint = if (isFlagged) SoraWarning else MaterialTheme.colorScheme.onSurfaceVariant
+                                            tint = if (isFlagged) tokens.warning else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
@@ -623,7 +623,7 @@ fun ExamSessionScreen(
                                 if (exam.showExplanationEach && currentAns.isNotBlank()) {
                                     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.small) {
                                         Column(modifier = Modifier.padding(10.dp)) {
-                                            Text(stringResource(R.string.exam_immediate_check, q.correctAnswer), style = MaterialTheme.typography.labelMedium, color = SoraSuccess)
+                                            Text(stringResource(R.string.exam_immediate_check, q.correctAnswer), style = MaterialTheme.typography.labelMedium, color = tokens.success)
                                             if (q.explanation.isNotBlank()) Text(q.explanation, style = MaterialTheme.typography.bodySmall)
                                         }
                                     }
@@ -759,7 +759,8 @@ private fun ExamResultsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                SoraSurfaceCard(accentBorder = SoraSuccess, modifier = Modifier.fillMaxWidth()) {
+                val tokens = SoraThemeTokens.colors
+                SoraSurfaceCard(accentBorder = tokens.success, modifier = Modifier.fillMaxWidth()) {
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         SoraMasteryRing(progressPercent = exam.percentage.toInt(), size = 72.dp)
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -781,13 +782,13 @@ private fun ExamResultsScreen(
                     }
                     if (exam.recommendedRevision.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
-                        Text(stringResource(R.string.exam_recommended_rev, exam.recommendedRevision), style = MaterialTheme.typography.bodySmall, color = SoraSoftBlue)
+                        Text(stringResource(R.string.exam_recommended_rev, exam.recommendedRevision), style = MaterialTheme.typography.bodySmall, color = tokens.info)
                     }
                     if (missedQuestions.isNotEmpty()) {
                         Spacer(Modifier.height(10.dp))
                         Button(
                             onClick = { onRetakeMissed(missedQuestions) },
-                            modifier = Modifier.fillMaxWidth().testTag("retake_missed_button")
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("retake_missed_button")
                         ) {
                             Icon(Icons.Rounded.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -831,11 +832,12 @@ private fun ExamResultsScreen(
             }
 
             itemsIndexed(displayedQuestions, key = { _, q -> q.id }) { idx, q ->
+                val tokens = SoraThemeTokens.colors
                 val userAns = ansObj?.str(q.id).orEmpty()
                 val eval = evalById[q.id]
                 val isCorrect = eval?.isCorrect == true
                 SoraSurfaceCard(
-                    accentBorder = if (isCorrect) SoraSuccess else MaterialTheme.colorScheme.error,
+                    accentBorder = if (isCorrect) tokens.success else tokens.danger,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -850,20 +852,20 @@ private fun ExamResultsScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             if (eval?.gradedByAi == true) {
-                                SoraStatusBadge(stringResource(R.string.exams_ai_grading_badge), SoraViolet)
+                                SoraStatusBadge(stringResource(R.string.exams_ai_grading_badge), tokens.accent)
                             }
                         }
                         Text(
                             stringResource(R.string.exam_your_answer, userAns.ifBlank { stringResource(R.string.exam_unanswered) }),
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (isCorrect) SoraSuccess else MaterialTheme.colorScheme.error
+                            color = if (isCorrect) tokens.success else tokens.danger
                         )
-                        Text(stringResource(R.string.qb_correct_ans_prefix, q.correctAnswer), style = MaterialTheme.typography.bodySmall, color = SoraSuccess)
+                        Text(stringResource(R.string.qb_correct_ans_prefix, q.correctAnswer), style = MaterialTheme.typography.bodySmall, color = tokens.success)
                         if (!eval?.feedback.isNullOrBlank()) {
                             Text(
                                 stringResource(R.string.exams_eval_feedback, eval.feedback),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = SoraSoftBlue
+                                color = tokens.info
                             )
                         }
                         if (q.explanation.isNotBlank()) {

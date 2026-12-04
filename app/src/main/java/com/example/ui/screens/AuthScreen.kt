@@ -71,35 +71,37 @@ fun AuthScreen(
             verticalArrangement = Arrangement.spacedBy(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(210.dp)
-                    .clip(RoundedCornerShape(24.dp))
+                    .height(216.dp),
+                shape = RoundedCornerShape(24.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_hero_study),
-                    contentDescription = stringResource(R.string.cd_sora_hero),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0x550E1017), Color(0xCC0E1017))
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_hero_study),
+                        contentDescription = stringResource(R.string.cd_sora_hero),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0x5A0E1017), Color(0xDC0E1017))
+                                )
                             )
-                        )
-                )
-                SoraLanguageSwitcher(
-                    currentLanguage = selectedLanguage,
-                    onLanguageSelected = onSelectLanguage,
-                    onDarkBackdrop = true,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(14.dp)
-                )
+                    )
+                    SoraLanguageSwitcher(
+                        currentLanguage = selectedLanguage,
+                        onLanguageSelected = onSelectLanguage,
+                        onDarkBackdrop = true,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(14.dp)
+                    )
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -127,6 +129,7 @@ fun AuthScreen(
                             color = Color(0xFFD1D5EA)
                         )
                     }
+                }
                 }
             }
 

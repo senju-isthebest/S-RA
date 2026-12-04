@@ -17,10 +17,7 @@ import com.example.data.sync.SyncState
 import com.example.data.sync.SyncStatus
 import com.example.ui.components.SoraStatusBadge
 import com.example.ui.components.SoraSurfaceCard
-import com.example.ui.theme.SoraSoftBlue
-import com.example.ui.theme.SoraSuccess
-import com.example.ui.theme.SoraViolet
-import com.example.ui.theme.SoraWarning
+import com.example.ui.theme.SoraThemeTokens
 
 @Composable
 fun syncStatusLabel(state: SyncState): String = when (state.status) {
@@ -40,12 +37,13 @@ fun SyncCenterDialog(
     onClearQueue: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val tokens = SoraThemeTokens.colors
     val badgeColor = when (syncState.status) {
-        SyncStatus.SYNCED -> SoraSuccess
-        SyncStatus.SYNCING -> SoraSoftBlue
-        SyncStatus.OFFLINE_QUEUED, SyncStatus.CONFLICT_RESOLVED -> SoraWarning
-        SyncStatus.ERROR -> MaterialTheme.colorScheme.error
-        SyncStatus.IDLE -> SoraViolet
+        SyncStatus.SYNCED -> tokens.success
+        SyncStatus.SYNCING -> tokens.info
+        SyncStatus.OFFLINE_QUEUED, SyncStatus.CONFLICT_RESOLVED -> tokens.warning
+        SyncStatus.ERROR -> tokens.danger
+        SyncStatus.IDLE -> tokens.accent
     }
 
     val lastSyncFormatted = if (syncState.lastSyncedAtMillis > 0L) {
@@ -96,15 +94,16 @@ fun SyncCenterDialog(
                 }
 
                 if (syncState.localOnlyMode) {
+                    val warnCol = tokens.warning
                     Surface(
-                        color = SoraWarning.copy(alpha = 0.14f),
+                        color = warnCol.copy(alpha = 0.12f),
                         shape = MaterialTheme.shapes.small,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = stringResource(R.string.sync_mode_privacy),
                             style = MaterialTheme.typography.bodySmall,
-                            color = SoraWarning,
+                            color = warnCol,
                             modifier = Modifier.padding(10.dp)
                         )
                     }

@@ -162,10 +162,14 @@ export async function routeAiRequest(
   config: AiProviderConfig,
   geminiApiKey: string,
   fetchImpl: typeof fetch = fetch,
-  options?: { localOnlyPrivacyMode?: boolean }
+  options?: { localOnlyPrivacyMode?: boolean; signal?: AbortSignal }
 ): Promise<{ text: string; provider: 'OLLAMA' | 'GEMINI'; model: string }> {
   const privacyMode = Boolean(options?.localOnlyPrivacyMode);
   const key = geminiApiKey.trim();
+  const buildSignal = () => {
+    const timeoutSig = AbortSignal.timeout(config.timeoutMs || 30_000);
+    return options?.signal ? AbortSignal.any([options.signal, timeoutSig]) : timeoutSig;
+  };
 
   const rawOrder: Array<'OLLAMA' | 'GEMINI'> = (() => {
     switch (config.strategy) {
@@ -187,6 +191,9 @@ export async function routeAiRequest(
 
   let lastErr = 'All AI providers failed';
   for (const p of order) {
+    if (options?.signal?.aborted) {
+      throw new Error('Request cancelled');
+    }
     try {
       if (p === 'OLLAMA') {
         const check = validateOllamaEndpoint(config.ollamaEndpoint);
@@ -198,7 +205,7 @@ export async function routeAiRequest(
           method: 'POST',
           redirect: 'error',
           headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(config.timeoutMs || 30_000),
+          signal: buildSignal(),
           body: JSON.stringify({
             model: config.ollamaModel || 'llama3.2:3b',
             stream: false,
@@ -225,7 +232,7 @@ export async function routeAiRequest(
               'Content-Type': 'application/json',
               'x-goog-api-key': key
             },
-            signal: AbortSignal.timeout(config.timeoutMs || 30_000),
+            signal: buildSignal(),
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: systemPrompt }] },
               contents: [{ role: 'user', parts: [{ text: prompt }] }]

@@ -224,12 +224,12 @@ object StudyAnalyticsEngine {
         // Recorded focus minutes (never fabricate from missing sessions)
         val totalRecordedFocusMinutes = focusSessions.sumOf { it.durationMinutes.toInt().coerceAtLeast(0) }
 
-        // Overall learning progress composite only over metrics that actually exist
+        // Overall learning progress composite only over verified mastery & assessment signals (never passive page cursor)
         val progressSignals = mutableListOf<Double>()
         if (activeBooks.isNotEmpty()) {
             val masteryAvg = activeBooks.map { it.masteryScore.coerceIn(0L, 100L).toDouble() }.average()
-            if (masteryAvg > 0.0 || readingCompletionPercent > 0) {
-                progressSignals.add(if (masteryAvg > 0.0) masteryAvg else readingCompletionPercent.toDouble())
+            if (masteryAvg > 0.0) {
+                progressSignals.add(masteryAvg)
             }
         }
         if (totalChaptersCount > 0) {

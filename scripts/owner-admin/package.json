@@ -7,6 +7,6 @@
     "revoke-owner": "node set-owner-claim.mjs --revoke"
   },
   "dependencies": {
-    "firebase-admin": "^13.5.0"
+    "firebase-admin": "^14.5.1"
   }
 }

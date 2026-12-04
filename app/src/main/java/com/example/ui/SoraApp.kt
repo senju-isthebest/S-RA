@@ -5,11 +5,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
@@ -312,22 +318,29 @@ private fun SoraAuthenticatedContent(
 
                 Scaffold(
                     contentWindowInsets = WindowInsets.safeDrawing,
+                    containerColor = MaterialTheme.colorScheme.background,
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
                         if (!useRail) {
-                            NavigationBar {
-                                SORA_NAV_TABS.forEachIndexed { idx, tab ->
-                                    val label = stringResource(tab.labelRes)
-                                    NavigationBarItem(
-                                        selected = currentTab == idx,
-                                        onClick = {
-                                            if (idx == 3) plannerInitialSubTab = 0
-                                            currentTab = idx
-                                        },
-                                        icon = { Icon(tab.icon, contentDescription = label) },
-                                        label = { Text(label) },
-                                        modifier = Modifier.testTag(tab.tag)
-                                    )
+                            Column {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                NavigationBar(
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    tonalElevation = 0.dp
+                                ) {
+                                    SORA_NAV_TABS.forEachIndexed { idx, tab ->
+                                        val label = stringResource(tab.labelRes)
+                                        NavigationBarItem(
+                                            selected = currentTab == idx,
+                                            onClick = {
+                                                if (idx == 3) plannerInitialSubTab = 0
+                                                currentTab = idx
+                                            },
+                                            icon = { Icon(tab.icon, contentDescription = label) },
+                                            label = { Text(label, maxLines = 1) },
+                                            modifier = Modifier.testTag(tab.tag)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -339,7 +352,10 @@ private fun SoraAuthenticatedContent(
                             .padding(innerPadding)
                     ) {
                         if (useRail) {
-                            NavigationRail {
+                            NavigationRail(
+                                containerColor = MaterialTheme.colorScheme.surface
+                            ) {
+                                Spacer(Modifier.height(8.dp))
                                 SORA_NAV_TABS.forEachIndexed { idx, tab ->
                                     val label = stringResource(tab.labelRes)
                                     NavigationRailItem(
@@ -349,118 +365,132 @@ private fun SoraAuthenticatedContent(
                                             currentTab = idx
                                         },
                                         icon = { Icon(tab.icon, contentDescription = label) },
-                                        label = { Text(label) },
+                                        label = { Text(label, maxLines = 1) },
                                         modifier = Modifier.testTag(tab.tag)
                                     )
                                 }
                             }
+                            VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         }
 
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxHeight()
+                                .fillMaxHeight(),
+                            contentAlignment = Alignment.TopCenter
                         ) {
-                            when (currentTab) {
-                                0 -> HomeDashboardScreen(
-                                    profile = profile,
-                                    books = books,
-                                    tasks = tasks,
-                                    questions = questions,
-                                    flashcards = flashcards,
-                                    exams = exams,
-                                    focusSessions = focusSessions,
-                                    revisionQueue = revisionQueue,
-                                    themeMode = settings.themeMode,
-                                    appLanguage = settings.appLanguage,
-                                    syncState = syncState,
-                                    onOpenSyncCenter = { showSyncCenter = true },
-                                    onOpenAccountSecurity = { showAccountSecurity = true },
-                                    onSelectLanguage = { viewModel.setAppLanguage(it) },
-                                    onOpenAiSettings = { showAiSettingsSheet = true },
-                                    onCycleTheme = {
-                                        val next = when (settings.themeMode) {
-                                            SoraThemeMode.DARK -> SoraThemeMode.LIGHT
-                                            SoraThemeMode.LIGHT -> SoraThemeMode.SYSTEM
-                                            SoraThemeMode.SYSTEM -> SoraThemeMode.DARK
-                                        }
-                                        viewModel.setThemeMode(next)
-                                    },
-                                    onSignOut = {
-                                        signOut(credentialManager = credentialManager, scope = scope)
-                                    },
-                                    onUploadBookClick = { showUploadDialog = true },
-                                    onOpenBook = { viewModel.openBookWorkspace(it) },
-                                    onNavigateTab = { currentTab = it },
-                                    onStartQuickQuiz = {
-                                        val activeQ = questions.filter { !it.hidden }.shuffled().take(5)
-                                        if (activeQ.isEmpty()) {
-                                            viewModel.showBanner(quickQuizEmptyMsg)
-                                        } else {
-                                            viewModel.createAndStartExam(
-                                                title = quickQuizTitle,
-                                                preset = ExamPreset.QUICK_QUIZ,
-                                                selectedQuestions = activeQ,
-                                                durationMinutes = 10,
-                                                allowRevisit = true,
-                                                showExplanationEach = false,
-                                                onCreated = { examId -> activeExamId = examId }
-                                            )
-                                        }
-                                    },
-                                    onStartFocus = {
-                                        plannerInitialSubTab = 1
-                                        currentTab = 3
-                                    },
-                                    onToggleTask = { viewModel.toggleTaskCompleted(it) },
-                                    onUpdateDashboardSections = { viewModel.updateDashboardOrder(it) }
-                                )
+                            AnimatedContent(
+                                targetState = currentTab,
+                                transitionSpec = {
+                                    fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(140))
+                                },
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth()
+                                    .widthIn(max = 1040.dp),
+                                label = "sora_main_tab_transition"
+                            ) { tabIndex ->
+                                when (tabIndex) {
+                                    0 -> HomeDashboardScreen(
+                                        profile = profile,
+                                        books = books,
+                                        tasks = tasks,
+                                        questions = questions,
+                                        flashcards = flashcards,
+                                        exams = exams,
+                                        focusSessions = focusSessions,
+                                        revisionQueue = revisionQueue,
+                                        themeMode = settings.themeMode,
+                                        appLanguage = settings.appLanguage,
+                                        syncState = syncState,
+                                        onOpenSyncCenter = { showSyncCenter = true },
+                                        onOpenAccountSecurity = { showAccountSecurity = true },
+                                        onSelectLanguage = { viewModel.setAppLanguage(it) },
+                                        onOpenAiSettings = { showAiSettingsSheet = true },
+                                        onCycleTheme = {
+                                            val next = when (settings.themeMode) {
+                                                SoraThemeMode.DARK -> SoraThemeMode.LIGHT
+                                                SoraThemeMode.LIGHT -> SoraThemeMode.SYSTEM
+                                                SoraThemeMode.SYSTEM -> SoraThemeMode.DARK
+                                            }
+                                            viewModel.setThemeMode(next)
+                                        },
+                                        onSignOut = {
+                                            signOut(credentialManager = credentialManager, scope = scope)
+                                        },
+                                        onUploadBookClick = { showUploadDialog = true },
+                                        onOpenBook = { viewModel.openBookWorkspace(it) },
+                                        onNavigateTab = { currentTab = it },
+                                        onStartQuickQuiz = {
+                                            val activeQ = questions.filter { !it.hidden }.shuffled().take(5)
+                                            if (activeQ.isEmpty()) {
+                                                viewModel.showBanner(quickQuizEmptyMsg)
+                                            } else {
+                                                viewModel.createAndStartExam(
+                                                    title = quickQuizTitle,
+                                                    preset = ExamPreset.QUICK_QUIZ,
+                                                    selectedQuestions = activeQ,
+                                                    durationMinutes = 10,
+                                                    allowRevisit = true,
+                                                    showExplanationEach = false,
+                                                    onCreated = { examId -> activeExamId = examId }
+                                                )
+                                            }
+                                        },
+                                        onStartFocus = {
+                                            plannerInitialSubTab = 1
+                                            currentTab = 3
+                                        },
+                                        onToggleTask = { viewModel.toggleTaskCompleted(it) },
+                                        onUpdateDashboardSections = { viewModel.updateDashboardOrder(it) }
+                                    )
 
-                                1 -> LibraryScreen(
-                                    books = books,
-                                    subjects = subjects,
-                                    ingestionProgress = ingestionProgress,
-                                    onUploadClick = { showUploadDialog = true },
-                                    onOpenBook = { viewModel.openBookWorkspace(it) },
-                                    onRetryFailedPages = { viewModel.retryFailedPages(it) },
-                                    onRenameBook = { id, newTitle -> viewModel.renameBook(id, newTitle) },
-                                    onArchiveBook = { viewModel.toggleArchiveBook(it) },
-                                    onDeleteBook = { viewModel.deleteBook(it) },
-                                    onCreateSubject = { n, sem, fol, gr -> viewModel.addSubject(n, sem, fol, gr) }
-                                )
+                                    1 -> LibraryScreen(
+                                        books = books,
+                                        subjects = subjects,
+                                        ingestionProgress = ingestionProgress,
+                                        onUploadClick = { showUploadDialog = true },
+                                        onOpenBook = { viewModel.openBookWorkspace(it) },
+                                        onRetryFailedPages = { viewModel.retryFailedPages(it) },
+                                        onRenameBook = { id, newTitle -> viewModel.renameBook(id, newTitle) },
+                                        onArchiveBook = { viewModel.toggleArchiveBook(it) },
+                                        onDeleteBook = { viewModel.deleteBook(it) },
+                                        onCreateSubject = { n, sem, fol, gr -> viewModel.addSubject(n, sem, fol, gr) }
+                                    )
 
-                                2 -> ExamsPracticeScreen(
-                                    books = books,
-                                    questions = questions,
-                                    exams = exams,
-                                    viewModel = viewModel,
-                                    onOpenExam = { examId -> activeExamId = examId }
-                                )
+                                    2 -> ExamsPracticeScreen(
+                                        books = books,
+                                        questions = questions,
+                                        exams = exams,
+                                        viewModel = viewModel,
+                                        onOpenExam = { examId -> activeExamId = examId }
+                                    )
 
-                                3 -> PlannerFocusScreen(
-                                    initialSubTab = plannerInitialSubTab,
-                                    books = books,
-                                    tasks = tasks,
-                                    focusSessions = focusSessions,
-                                    revisionQueue = revisionQueue,
-                                    focusState = focusState,
-                                    settings = settings,
-                                    viewModel = viewModel
-                                )
+                                    3 -> PlannerFocusScreen(
+                                        initialSubTab = plannerInitialSubTab,
+                                        books = books,
+                                        tasks = tasks,
+                                        focusSessions = focusSessions,
+                                        revisionQueue = revisionQueue,
+                                        focusState = focusState,
+                                        settings = settings,
+                                        viewModel = viewModel
+                                    )
 
-                                4 -> ToolsAnalyticsScreen(
-                                    profile = profile,
-                                    books = books,
-                                    questions = questions,
-                                    flashcards = flashcards,
-                                    exams = exams,
-                                    notes = notes,
-                                    focusSessions = focusSessions,
-                                    citations = citations,
-                                    equationSolution = equationSolution,
-                                    aiBusyLabel = aiBusyLabel,
-                                    viewModel = viewModel
-                                )
+                                    4 -> ToolsAnalyticsScreen(
+                                        profile = profile,
+                                        books = books,
+                                        questions = questions,
+                                        flashcards = flashcards,
+                                        exams = exams,
+                                        notes = notes,
+                                        focusSessions = focusSessions,
+                                        citations = citations,
+                                        equationSolution = equationSolution,
+                                        aiBusyLabel = aiBusyLabel,
+                                        viewModel = viewModel
+                                    )
+                                }
                             }
                         }
                     }

@@ -6,6 +6,9 @@ export const DESKTOP_STRINGS = {
     tabReader: 'Reader & Full-Book Q&A',
     tabExams: 'Exam Engine',
     tabFlashcards: 'Flashcards & Notes',
+    tabAnalytics: 'Analytics & Charts',
+    tabPlanner: 'Planner & Focus',
+    tabAiStudio: 'AI Study Assistant',
     tabSecurity: 'Sync & Security',
     openBookFile: 'Open Textbook File (.txt / .md / .pdf)',
     importPaste: 'Import Study Text',
@@ -16,6 +19,7 @@ export const DESKTOP_STRINGS = {
     retryDeadLetters: 'Retry Failed Sync Items',
     privacyMode: 'Local-Only Privacy Mode',
     exportJson: 'Export Workspace JSON (No Secrets)',
+    exportPdf: 'Export Branded PDF',
     saveKey: 'Save Encrypted Gemini Key',
     hasKeySet: 'Encrypted Key Stored in Vault',
     noKeySet: 'No Gemini Key Stored',
@@ -25,7 +29,12 @@ export const DESKTOP_STRINGS = {
     signUp: 'Create Account',
     signOut: 'Sign Out',
     deleteAccount: 'Delete Account & Cloud Data',
-    deleteConfirmHint: 'Type DELETE to permanently erase account & cloud data'
+    deleteConfirmHint: 'Type DELETE to permanently erase account & cloud data',
+    themeDark: 'Dark',
+    themeLight: 'Light',
+    startFocus: 'Start Focus Session',
+    addTask: 'Add Planner Task',
+    runAssistant: 'Run AI Assistant'
   },
   ar: {
     appName: 'سُورا لسطح المكتب',
@@ -34,6 +43,9 @@ export const DESKTOP_STRINGS = {
     tabReader: 'القارئ والأسئلة الشاملة',
     tabExams: 'محرك الاختبارات',
     tabFlashcards: 'البطاقات والملاحظات',
+    tabAnalytics: 'التحليلات والرسوم',
+    tabPlanner: 'المخطط والتركيز',
+    tabAiStudio: 'مساعد الدراسة الذكي',
     tabSecurity: 'المزامنة والأمان',
     openBookFile: 'فتح ملف كتاب (.txt / .md / .pdf)',
     importPaste: 'استيراد نص دراسي',
@@ -44,6 +56,7 @@ export const DESKTOP_STRINGS = {
     retryDeadLetters: 'إعادة محاولة المتعثرة',
     privacyMode: 'وضع الخصوصية المحلي فقط',
     exportJson: 'تصدير بيانات الدراسة JSON (دون أسرار)',
+    exportPdf: 'تصدير ملف PDF منسق',
     saveKey: 'حفظ مفتاح Gemini المشفر',
     hasKeySet: 'المفتاح محفوظ ومشفر في الخزنة',
     noKeySet: 'لا يوجد مفتاح Gemini محفوظ',
@@ -53,7 +66,12 @@ export const DESKTOP_STRINGS = {
     signUp: 'إنشاء حساب',
     signOut: 'تسجيل الخروج',
     deleteAccount: 'حذف الحساب والبيانات السحابية',
-    deleteConfirmHint: 'اكتب DELETE لحذف الحساب والبيانات نهائياً'
+    deleteConfirmHint: 'اكتب DELETE لحذف الحساب والبيانات نهائياً',
+    themeDark: 'داكن',
+    themeLight: 'فاتح',
+    startFocus: 'بدء جلسة تركيز',
+    addTask: 'إضافة مهمة دراسة',
+    runAssistant: 'تشغيل المساعد الذكي'
   }
 } as const;
 
