@@ -26,10 +26,7 @@ import com.example.data.model.*
 import com.example.ui.FocusTimerState
 import com.example.ui.SoraViewModel
 import com.example.ui.components.*
-import com.example.ui.theme.SoraSoftBlue
-import com.example.ui.theme.SoraSuccess
-import com.example.ui.theme.SoraViolet
-import com.example.ui.theme.SoraWarning
+import com.example.ui.theme.SoraThemeTokens
 
 @Composable
 fun PlannerFocusScreen(
@@ -118,7 +115,7 @@ private fun StudyPlannerTab(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Button(onClick = { showAddTaskDialog = true }, modifier = Modifier.testTag("add_task_button")) {
+                Button(onClick = { showAddTaskDialog = true }, modifier = Modifier.heightIn(min = 48.dp).testTag("add_task_button")) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(stringResource(R.string.planner_task_btn))
@@ -127,7 +124,7 @@ private fun StudyPlannerTab(
         }
 
         item {
-            SoraSurfaceCard(accentBorder = SoraViolet, modifier = Modifier.fillMaxWidth()) {
+            SoraSurfaceCard(accentBorder = SoraThemeTokens.colors.accent, modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.planner_adaptive_title), style = MaterialTheme.typography.titleSmall)
                     Text(stringResource(R.string.planner_capacity, dailyCapacityMins), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -138,7 +135,7 @@ private fun StudyPlannerTab(
                     )
                     OutlinedButton(
                         onClick = { viewModel.reorganizeMissedAndAdaptivePlan(dailyCapacityMins) },
-                        modifier = Modifier.fillMaxWidth().testTag("reorganize_plan_button")
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("reorganize_plan_button")
                     ) {
                         Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -150,13 +147,14 @@ private fun StudyPlannerTab(
 
         if (examCountdowns.isNotEmpty()) {
             item {
+                val warnColor = SoraThemeTokens.colors.warning
                 SoraSectionHeader(title = stringResource(R.string.planner_exam_countdowns))
                 Spacer(Modifier.height(6.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(examCountdowns, key = { it.id }) { ex ->
                         val daysLeft = ((ex.dueDateMillis - now) / 86_400_000L).coerceAtLeast(0L)
-                        SoraSurfaceCard(accentBorder = SoraWarning, modifier = Modifier.width(210.dp)) {
-                            SoraStatusBadge(stringResource(R.string.home_days_left, daysLeft), SoraWarning, Icons.Rounded.Event)
+                        SoraSurfaceCard(accentBorder = warnColor, modifier = Modifier.width(210.dp)) {
+                            SoraStatusBadge(stringResource(R.string.home_days_left, daysLeft), warnColor, Icons.Rounded.Event)
                             Spacer(Modifier.height(6.dp))
                             Text(ex.title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
                             Text(localizedSubjectName(ex.subjectName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -177,11 +175,12 @@ private fun StudyPlannerTab(
         if (revisionQueue.isNotEmpty()) {
             item {
                 val top = revisionQueue.first()
-                SoraSurfaceCard(accentBorder = SoraSoftBlue, modifier = Modifier.fillMaxWidth()) {
+                val infoCol = SoraThemeTokens.colors.info
+                SoraSurfaceCard(accentBorder = infoCol, modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(stringResource(R.string.planner_suggested_rev, top.title), style = MaterialTheme.typography.titleSmall)
-                            Text(top.reason, style = MaterialTheme.typography.labelSmall, color = SoraSoftBlue)
+                            Text(top.reason, style = MaterialTheme.typography.labelSmall, color = infoCol)
                         }
                         TextButton(onClick = {
                             viewModel.addPlannerTask(
@@ -214,6 +213,7 @@ private fun StudyPlannerTab(
                 val dateFmt = remember(task.dueDateMillis, appLanguage) {
                     SoraFormatters.formatDateTime(task.dueDateMillis, appLanguage)
                 }
+                val tokens = SoraThemeTokens.colors
                 SoraSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Checkbox(
@@ -228,7 +228,7 @@ private fun StudyPlannerTab(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        SoraStatusBadge(localizedTaskType(task.taskType), if (task.taskType == "EXAM") SoraWarning else SoraViolet)
+                        SoraStatusBadge(localizedTaskType(task.taskType), if (task.taskType == "EXAM") tokens.warning else tokens.accent)
                         IconButton(onClick = { viewModel.deletePlannerTask(task.id) }) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = stringResource(R.string.cd_delete_task), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -379,20 +379,21 @@ private fun FocusStudioTab(
         }
 
         item {
-            SoraSurfaceCard(accentBorder = if (focusState.running) SoraSuccess else SoraViolet, modifier = Modifier.fillMaxWidth()) {
+            val tokens = SoraThemeTokens.colors
+            SoraSurfaceCard(accentBorder = if (focusState.running) tokens.success else tokens.accent, modifier = Modifier.fillMaxWidth()) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        SoraStatusBadge(localizedSubjectName(focusState.subjectName), SoraSoftBlue)
+                        SoraStatusBadge(localizedSubjectName(focusState.subjectName), tokens.info)
                         Row {
                             IconButton(onClick = { ambientMode = !ambientMode }) {
                                 Icon(
                                     if (ambientMode) Icons.Rounded.Spa else Icons.Rounded.NotificationsOff,
                                     contentDescription = stringResource(R.string.cd_toggle_ambient),
-                                    tint = if (ambientMode) SoraSuccess else MaterialTheme.colorScheme.onSurfaceVariant
+                                    tint = if (ambientMode) tokens.success else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             IconButton(onClick = { showTimerSettings = true }) {
@@ -403,6 +404,7 @@ private fun FocusStudioTab(
 
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(190.dp)) {
                         val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        val ringGradient = listOf(tokens.accent, tokens.info, tokens.success, tokens.accent)
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val strokePx = 12.dp.toPx()
                             drawArc(
@@ -413,7 +415,7 @@ private fun FocusStudioTab(
                                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
                             )
                             drawArc(
-                                brush = Brush.sweepGradient(listOf(SoraViolet, SoraSoftBlue, SoraSuccess, SoraViolet)),
+                                brush = Brush.sweepGradient(ringGradient),
                                 startAngle = -90f,
                                 sweepAngle = progress * 360f,
                                 useCenter = false,
@@ -484,17 +486,19 @@ private fun FocusStudioTab(
 
         if (focusSessions.isNotEmpty()) {
             item {
+                val infoCol = SoraThemeTokens.colors.info
                 val bySubject = focusSessions.groupBy { it.subjectName }
                     .map { (subj, list) -> localizedSubjectName(subj) to list.sumOf { it.durationMinutes }.toFloat() }
                 val maxVal = bySubject.maxOfOrNull { it.second }?.coerceAtLeast(30f) ?: 60f
                 SoraSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.focus_chart_title), style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(8.dp))
-                    SoraBarChart(entries = bySubject, maxValue = maxVal, barColor = SoraSoftBlue)
+                    SoraBarChart(entries = bySubject, maxValue = maxVal, barColor = infoCol)
                 }
             }
             item { SoraSectionHeader(title = stringResource(R.string.focus_recent_title)) }
             items(focusSessions.take(8), key = { it.id }) { s ->
+                val okCol = SoraThemeTokens.colors.success
                 SoraSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -503,7 +507,7 @@ private fun FocusStudioTab(
                                 Text(s.goalText.ifBlank { s.notes }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
-                        SoraStatusBadge(stringResource(R.string.home_minutes_short, s.durationMinutes), SoraSuccess)
+                        SoraStatusBadge(stringResource(R.string.home_minutes_short, s.durationMinutes), okCol)
                     }
                 }
             }

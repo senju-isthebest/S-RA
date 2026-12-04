@@ -32,7 +32,7 @@ import com.example.domain.ExamPerformancePoint
 import com.example.domain.PeriodComparison
 import com.example.domain.TopicPerformanceMetric
 import com.example.domain.WeeklyActivitySummary
-import kotlin.math.abs
+import com.example.ui.theme.SoraThemeTokens
 import kotlin.math.roundToInt
 
 @Composable
@@ -46,18 +46,19 @@ fun SoraActivityTimelineCard(
     var selectedDailyIdx by remember { mutableStateOf<Int?>(null) }
     var selectedWeeklyIdx by remember { mutableStateOf<Int?>(null) }
 
+    val tokens = SoraThemeTokens.colors
     val primaryColor = MaterialTheme.colorScheme.primary
-    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val secondaryColor = tokens.info
     val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
 
     SoraSurfaceCard(modifier = modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(stringResource(R.string.analytics_activity_title), style = MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.analytics_activity_title), style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(
                         selected = !showWeekly,
@@ -85,7 +86,7 @@ fun SoraActivityTimelineCard(
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(140.dp)
+                        .height(148.dp)
                         .testTag("analytics_daily_canvas")
                         .pointerInput(dailyActivity) {
                             detectTapGestures { tapOffset ->
@@ -100,7 +101,7 @@ fun SoraActivityTimelineCard(
                 ) {
                     val count = dailyActivity.size.coerceAtLeast(1)
                     val slotW = size.width / count.toFloat()
-                    val barW = (slotW * 0.56f).coerceAtLeast(10f)
+                    val barW = (slotW * 0.56f).coerceAtLeast(12f)
                     dailyActivity.forEachIndexed { idx, pt ->
                         val rawMetric = if (pt.studyMinutes > 0) pt.studyMinutes.toFloat() else (pt.totalEvents * 8f)
                         val ratio = (rawMetric / maxVal.toFloat()).coerceIn(0f, 1f)
@@ -109,25 +110,33 @@ fun SoraActivityTimelineCard(
                             color = trackColor,
                             topLeft = Offset(x, 8f),
                             size = Size(barW, size.height - 16f),
-                            cornerRadius = CornerRadius(8f, 8f)
+                            cornerRadius = CornerRadius(10f, 10f)
                         )
                         if (ratio > 0f) {
-                            val barH = ((size.height - 16f) * ratio).coerceAtLeast(6f)
+                            val barH = ((size.height - 16f) * ratio).coerceAtLeast(8f)
                             drawRoundRect(
-                                color = if (selectedDailyIdx == idx) secondaryColor else primaryColor,
+                                brush = Brush.verticalGradient(
+                                    if (selectedDailyIdx == idx) {
+                                        listOf(secondaryColor, primaryColor)
+                                    } else {
+                                        listOf(primaryColor, primaryColor.copy(alpha = 0.72f))
+                                    }
+                                ),
                                 topLeft = Offset(x, size.height - 8f - barH),
                                 size = Size(barW, barH),
-                                cornerRadius = CornerRadius(8f, 8f)
+                                cornerRadius = CornerRadius(10f, 10f)
                             )
                         }
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                    dailyActivity.forEach { pt ->
+                    dailyActivity.forEachIndexed { idx, pt ->
+                        val isSel = selectedDailyIdx == idx
                         Text(
                             text = SoraFormatters.ltrIsolate(pt.label),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSel) secondaryColor else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -135,25 +144,33 @@ fun SoraActivityTimelineCard(
                     ?: dailyActivity.lastOrNull { it.totalEvents > 0 || it.studyMinutes > 0 }
                     ?: dailyActivity.lastOrNull()
                 if (activePoint != null) {
-                    Text(
-                        text = stringResource(
-                            R.string.analytics_day_detail,
-                            activePoint.label,
-                            activePoint.studyMinutes,
-                            activePoint.examsSubmitted,
-                            activePoint.flashcardsReviewed,
-                            activePoint.tasksCompleted
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = secondaryColor
-                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.analytics_day_detail,
+                                activePoint.label,
+                                activePoint.studyMinutes,
+                                activePoint.examsSubmitted,
+                                activePoint.flashcardsReviewed,
+                                activePoint.tasksCompleted
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = secondaryColor,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
                 }
             } else {
                 val maxVal = weeklyActivity.maxOfOrNull { maxOf(it.studyMinutes, it.totalEvents * 10) }?.coerceAtLeast(45) ?: 90
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(140.dp)
+                        .height(148.dp)
                         .testTag("analytics_weekly_canvas")
                         .pointerInput(weeklyActivity) {
                             detectTapGestures { tapOffset ->
@@ -168,7 +185,7 @@ fun SoraActivityTimelineCard(
                 ) {
                     val count = weeklyActivity.size.coerceAtLeast(1)
                     val slotW = size.width / count.toFloat()
-                    val barW = (slotW * 0.48f).coerceAtLeast(16f)
+                    val barW = (slotW * 0.48f).coerceAtLeast(18f)
                     weeklyActivity.forEachIndexed { idx, pt ->
                         val rawMetric = if (pt.studyMinutes > 0) pt.studyMinutes.toFloat() else (pt.totalEvents * 8f)
                         val ratio = (rawMetric / maxVal.toFloat()).coerceIn(0f, 1f)
@@ -177,42 +194,58 @@ fun SoraActivityTimelineCard(
                             color = trackColor,
                             topLeft = Offset(x, 8f),
                             size = Size(barW, size.height - 16f),
-                            cornerRadius = CornerRadius(10f, 10f)
+                            cornerRadius = CornerRadius(12f, 12f)
                         )
                         if (ratio > 0f) {
-                            val barH = ((size.height - 16f) * ratio).coerceAtLeast(6f)
+                            val barH = ((size.height - 16f) * ratio).coerceAtLeast(8f)
                             drawRoundRect(
-                                color = if (selectedWeeklyIdx == idx) primaryColor else secondaryColor,
+                                brush = Brush.verticalGradient(
+                                    if (selectedWeeklyIdx == idx) {
+                                        listOf(primaryColor, secondaryColor)
+                                    } else {
+                                        listOf(secondaryColor, secondaryColor.copy(alpha = 0.72f))
+                                    }
+                                ),
                                 topLeft = Offset(x, size.height - 8f - barH),
                                 size = Size(barW, barH),
-                                cornerRadius = CornerRadius(10f, 10f)
+                                cornerRadius = CornerRadius(12f, 12f)
                             )
                         }
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                    weeklyActivity.forEach { pt ->
+                    weeklyActivity.forEachIndexed { idx, pt ->
+                        val isSel = selectedWeeklyIdx == idx
                         Text(
                             text = SoraFormatters.ltrIsolate(pt.weekLabel),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSel) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
                 val activeWeek = selectedWeeklyIdx?.let { weeklyActivity.getOrNull(it) }
                     ?: weeklyActivity.lastOrNull()
                 if (activeWeek != null) {
-                    Text(
-                        text = stringResource(
-                            R.string.analytics_week_detail,
-                            activeWeek.weekLabel,
-                            activeWeek.studyMinutes,
-                            activeWeek.examsSubmitted,
-                            activeWeek.totalEvents
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = primaryColor
-                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.analytics_week_detail,
+                                activeWeek.weekLabel,
+                                activeWeek.studyMinutes,
+                                activeWeek.examsSubmitted,
+                                activeWeek.totalEvents
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = primaryColor,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
                 }
             }
         }
@@ -226,12 +259,12 @@ fun SoraExamTrendCard(
 ) {
     val lang = LocalAppLanguage.current
     var selectedIdx by remember(examHistory) { mutableStateOf(examHistory.lastIndex.takeIf { it >= 0 }) }
-    val lineColor = MaterialTheme.colorScheme.tertiary
+    val lineColor = SoraThemeTokens.colors.success
     val gridColor = MaterialTheme.colorScheme.outlineVariant
 
     SoraSurfaceCard(modifier = modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.analytics_exam_trend_title), style = MaterialTheme.typography.titleSmall)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.analytics_exam_trend_title), style = MaterialTheme.typography.titleMedium)
             if (examHistory.isEmpty()) {
                 SoraEmptyState(
                     icon = Icons.Rounded.Assessment,
@@ -242,7 +275,7 @@ fun SoraExamTrendCard(
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(150.dp)
+                        .height(156.dp)
                         .testTag("analytics_exam_trend_canvas")
                         .pointerInput(examHistory) {
                             detectTapGestures { tap ->
@@ -261,10 +294,9 @@ fun SoraExamTrendCard(
                     val chartW = (size.width - pad * 2).coerceAtLeast(20f)
                     val chartH = (size.height - pad * 2).coerceAtLeast(20f)
 
-                    // Reference horizontal grid lines at 0%, 50%, 100%
                     listOf(0f, 0.5f, 1f).forEach { frac ->
                         val gy = pad + chartH * (1f - frac)
-                        drawLine(gridColor, Offset(pad, gy), Offset(pad + chartW, gy), strokeWidth = 1f)
+                        drawLine(gridColor, Offset(pad, gy), Offset(pad + chartW, gy), strokeWidth = 1.5f)
                     }
 
                     val points = examHistory.mapIndexed { idx, ex ->
@@ -291,15 +323,22 @@ fun SoraExamTrendCard(
                         drawPath(
                             path = linePath,
                             color = lineColor,
-                            style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
+                            style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
                         )
                     }
 
                     points.forEachIndexed { idx, pt ->
                         val isSel = selectedIdx == idx
+                        if (isSel) {
+                            drawCircle(
+                                color = lineColor.copy(alpha = 0.24f),
+                                radius = 12.dp.toPx(),
+                                center = pt
+                            )
+                        }
                         drawCircle(
-                            color = if (isSel) lineColor else lineColor.copy(alpha = 0.7f),
-                            radius = if (isSel) 7.dp.toPx() else 4.5.dp.toPx(),
+                            color = if (isSel) lineColor else lineColor.copy(alpha = 0.72f),
+                            radius = if (isSel) 6.5.dp.toPx() else 4.5.dp.toPx(),
                             center = pt
                         )
                     }
@@ -307,19 +346,26 @@ fun SoraExamTrendCard(
 
                 val selected = selectedIdx?.let { examHistory.getOrNull(it) } ?: examHistory.last()
                 val dateFmt = SoraFormatters.formatDate(selected.timestampMillis, lang)
-                Text(
-                    text = stringResource(
-                        R.string.analytics_exam_point_detail,
-                        selected.title,
-                        selected.percentage.roundToInt(),
-                        selected.score,
-                        selected.totalMarks,
-                        dateFmt
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                    fontWeight = FontWeight.Medium
-                )
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.analytics_exam_point_detail,
+                            selected.title,
+                            selected.percentage.roundToInt(),
+                            selected.score,
+                            selected.totalMarks,
+                            dateFmt
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = lineColor,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
             }
         }
     }
@@ -330,13 +376,14 @@ fun SoraPeriodComparisonCard(
     comparison: PeriodComparison,
     modifier: Modifier = Modifier
 ) {
-    val tertiary = MaterialTheme.colorScheme.tertiary
-    val errorCol = MaterialTheme.colorScheme.error
+    val tokens = SoraThemeTokens.colors
+    val tertiary = tokens.success
+    val errorCol = tokens.danger
     val neutralCol = MaterialTheme.colorScheme.onSurfaceVariant
 
     SoraSurfaceCard(modifier = modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.analytics_period_title), style = MaterialTheme.typography.titleSmall)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.analytics_period_title), style = MaterialTheme.typography.titleMedium)
             if (!comparison.hasComparableActivity && comparison.recentEventsCount == 0) {
                 Text(
                     stringResource(R.string.analytics_period_insufficient),
@@ -357,9 +404,9 @@ fun SoraPeriodComparisonCard(
                         shape = MaterialTheme.shapes.small,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stringResource(R.string.analytics_period_study), style = MaterialTheme.typography.labelMedium)
-                            Text("${comparison.recentStudyMinutes}m", style = MaterialTheme.typography.titleMedium)
+                            Text("${comparison.recentStudyMinutes}m", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             val deltaStr = if (comparison.hasComparableActivity) {
                                 val sign = if (studyDelta >= 0) "+" else ""
                                 "$sign${studyDelta}m (${comparison.priorStudyMinutes}m)"
@@ -386,10 +433,10 @@ fun SoraPeriodComparisonCard(
                         shape = MaterialTheme.shapes.small,
                         modifier = Modifier.weight(1f)
                     ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stringResource(R.string.analytics_period_exams), style = MaterialTheme.typography.labelMedium)
                             val recentExText = comparison.recentExamAvgPercent?.let { "${it.roundToInt()}%" } ?: "-"
-                            Text(recentExText, style = MaterialTheme.typography.titleMedium)
+                            Text(recentExText, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             val examDelta = comparison.examAvgDeltaPercent
                             val examTint = when {
                                 examDelta == null -> neutralCol
@@ -416,12 +463,13 @@ fun SoraTopicsBreakdownCard(
     strongTopics: List<TopicPerformanceMetric>,
     modifier: Modifier = Modifier
 ) {
-    val errCol = MaterialTheme.colorScheme.error
-    val okCol = MaterialTheme.colorScheme.tertiary
+    val tokens = SoraThemeTokens.colors
+    val errCol = tokens.danger
+    val okCol = tokens.success
 
     SoraSurfaceCard(modifier = modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.analytics_topics_diag_title), style = MaterialTheme.typography.titleSmall)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.analytics_topics_diag_title), style = MaterialTheme.typography.titleMedium)
             if (weakTopics.isEmpty() && strongTopics.isEmpty()) {
                 Text(
                     stringResource(R.string.analytics_topics_empty),
@@ -430,7 +478,7 @@ fun SoraTopicsBreakdownCard(
                 )
             } else {
                 if (weakTopics.isNotEmpty()) {
-                    Text(stringResource(R.string.analytics_weak_heading), style = MaterialTheme.typography.labelMedium, color = errCol)
+                    Text(stringResource(R.string.analytics_weak_heading), style = MaterialTheme.typography.labelMedium, color = errCol, fontWeight = FontWeight.SemiBold)
                     SoraBarChart(
                         entries = weakTopics.map { "${it.topic} (${it.accuracyPercent}%)" to (100 - it.accuracyPercent).coerceAtLeast(10).toFloat() },
                         maxValue = 100f,
@@ -438,8 +486,8 @@ fun SoraTopicsBreakdownCard(
                     )
                 }
                 if (strongTopics.isNotEmpty()) {
-                    HorizontalDivider()
-                    Text(stringResource(R.string.analytics_strong_heading), style = MaterialTheme.typography.labelMedium, color = okCol)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Text(stringResource(R.string.analytics_strong_heading), style = MaterialTheme.typography.labelMedium, color = okCol, fontWeight = FontWeight.SemiBold)
                     SoraBarChart(
                         entries = strongTopics.map { it.topic to it.accuracyPercent.toFloat() },
                         maxValue = 100f,

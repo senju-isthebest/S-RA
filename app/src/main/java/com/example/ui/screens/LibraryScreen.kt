@@ -24,9 +24,7 @@ import com.example.data.model.Book
 import com.example.data.model.Subject
 import com.example.ui.IngestionProgressState
 import com.example.ui.components.*
-import com.example.ui.theme.SoraSoftBlue
-import com.example.ui.theme.SoraSuccess
-import com.example.ui.theme.SoraWarning
+import com.example.ui.theme.SoraThemeTokens
 
 private const val FILTER_ALL_KEY = "__ALL__"
 
@@ -86,7 +84,7 @@ fun LibraryScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { showNewSubjectDialog = true },
-                        modifier = Modifier.testTag("add_subject_button")
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("add_subject_button")
                     ) {
                         Icon(Icons.Rounded.CreateNewFolder, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -94,7 +92,7 @@ fun LibraryScreen(
                     }
                     Button(
                         onClick = onUploadClick,
-                        modifier = Modifier.testTag("library_upload_button")
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("library_upload_button")
                     ) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
@@ -106,7 +104,7 @@ fun LibraryScreen(
 
         if (ingestionProgress.active) {
             item {
-                SoraSurfaceCard(accentBorder = SoraSoftBlue, modifier = Modifier.fillMaxWidth()) {
+                SoraSurfaceCard(accentBorder = SoraThemeTokens.colors.info, modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -314,11 +312,12 @@ private fun BookLibraryCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val tokens = SoraThemeTokens.colors
                     val (statusColor, statusIcon) = when (book.extractionStatus) {
-                        "COMPLETE" -> SoraSuccess to Icons.Rounded.CheckCircle
-                        "PARTIAL" -> SoraWarning to Icons.Rounded.Warning
-                        "FAILED" -> MaterialTheme.colorScheme.error to Icons.Rounded.Error
-                        else -> SoraSoftBlue to Icons.Rounded.Sync
+                        "COMPLETE" -> tokens.success to Icons.Rounded.CheckCircle
+                        "PARTIAL" -> tokens.warning to Icons.Rounded.Warning
+                        "FAILED" -> tokens.danger to Icons.Rounded.Error
+                        else -> tokens.info to Icons.Rounded.Sync
                     }
                     SoraStatusBadge(localizedExtractionStatus(book.extractionStatus), statusColor, statusIcon)
                     if (book.failedPages.isNotEmpty()) {

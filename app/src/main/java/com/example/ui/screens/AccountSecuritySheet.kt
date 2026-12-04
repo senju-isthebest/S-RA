@@ -21,9 +21,7 @@ import com.example.data.model.UserProfile
 import com.example.data.sync.SyncState
 import com.example.ui.components.SoraStatusBadge
 import com.example.ui.components.SoraSurfaceCard
-import com.example.ui.theme.SoraSoftBlue
-import com.example.ui.theme.SoraSuccess
-import com.example.ui.theme.SoraViolet
+import com.example.ui.theme.SoraThemeTokens
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,13 +69,14 @@ fun AccountSecuritySheet(
                 }
             }
 
-            SoraSurfaceCard(accentBorder = SoraViolet, modifier = Modifier.fillMaxWidth()) {
+            val tokens = SoraThemeTokens.colors
+            SoraSurfaceCard(accentBorder = tokens.accent, modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = SoraViolet)
+                        Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = tokens.accent)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = profile?.displayName?.ifBlank { stringResource(R.string.home_scholar_fallback) }
@@ -101,13 +100,13 @@ fun AccountSecuritySheet(
                     }
                     SoraStatusBadge(
                         text = stringResource(R.string.sec_encryption_badge),
-                        color = SoraSuccess,
+                        color = tokens.success,
                         icon = Icons.Rounded.EnhancedEncryption
                     )
                 }
             }
 
-            SoraSurfaceCard(accentBorder = SoraSoftBlue, modifier = Modifier.fillMaxWidth()) {
+            SoraSurfaceCard(accentBorder = tokens.info, modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

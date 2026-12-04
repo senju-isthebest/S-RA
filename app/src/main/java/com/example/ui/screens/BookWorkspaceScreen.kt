@@ -25,10 +25,7 @@ import com.example.data.export.ExportManager
 import com.example.data.model.*
 import com.example.ui.SoraViewModel
 import com.example.ui.components.*
-import com.example.ui.theme.SoraSoftBlue
-import com.example.ui.theme.SoraSuccess
-import com.example.ui.theme.SoraViolet
-import com.example.ui.theme.SoraWarning
+import com.example.ui.theme.SoraThemeTokens
 
 private const val TAB_IDX_OVERVIEW = 0
 private const val TAB_IDX_CONTENTS = 1
@@ -132,11 +129,12 @@ fun BookWorkspaceScreen(
                     }
                 },
                 actions = {
+                    val tokens = SoraThemeTokens.colors
                     IconButton(
                         onClick = { showAssistantDialog = true },
                         modifier = Modifier.testTag("workspace_open_assistant_button")
                     ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = stringResource(R.string.cd_assistant_studio), tint = SoraSoftBlue)
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = stringResource(R.string.cd_assistant_studio), tint = tokens.info)
                     }
                     IconButton(
                         onClick = {
@@ -151,7 +149,7 @@ fun BookWorkspaceScreen(
                         Icon(Icons.Rounded.Timer, contentDescription = stringResource(R.string.cd_focus_book))
                     }
                     IconButton(onClick = { showTutorSheet = true }, modifier = Modifier.testTag("open_tutor_button")) {
-                        Icon(Icons.Rounded.Psychology, contentDescription = stringResource(R.string.cd_open_tutor), tint = SoraViolet)
+                        Icon(Icons.Rounded.Psychology, contentDescription = stringResource(R.string.cd_open_tutor), tint = tokens.accent)
                     }
                 }
             )
@@ -165,6 +163,7 @@ fun BookWorkspaceScreen(
         }
     ) { innerPadding ->
         Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            val tokens = SoraThemeTokens.colors
             if (aiBusyLabel != null || fullBookProgress.active) {
                 if (fullBookProgress.active && fullBookProgress.totalChapters > 0) {
                     LinearProgressIndicator(
@@ -184,7 +183,7 @@ fun BookWorkspaceScreen(
                         fullBookProgress.currentChapterTitle
                     ),
                     style = MaterialTheme.typography.labelSmall,
-                    color = SoraViolet,
+                    color = tokens.accent,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                 )
             }
@@ -460,13 +459,14 @@ private fun BookOverviewPanel(
     onGoToTab: (Int) -> Unit,
     onExportFullPack: () -> Unit
 ) {
+    val tokens = SoraThemeTokens.colors
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            SoraSurfaceCard(accentBorder = SoraViolet, modifier = Modifier.fillMaxWidth()) {
+            SoraSurfaceCard(accentBorder = tokens.accent, modifier = Modifier.fillMaxWidth()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     SoraMasteryRing(progressPercent = book.masteryScore.toInt(), size = 64.dp)
                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -482,12 +482,12 @@ private fun BookOverviewPanel(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text(stringResource(R.string.overview_mastery_note), style = MaterialTheme.typography.labelSmall, color = SoraSoftBlue)
+                        Text(stringResource(R.string.overview_mastery_note), style = MaterialTheme.typography.labelSmall, color = tokens.info)
                     }
                 }
                 if (book.failedPages.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
-                    Button(onClick = onRetryFailed, colors = ButtonDefaults.buttonColors(containerColor = SoraWarning)) {
+                    Button(onClick = onRetryFailed, colors = ButtonDefaults.buttonColors(containerColor = tokens.warning)) {
                         Text(stringResource(R.string.overview_retry_failed, book.failedPages.size))
                     }
                 }
@@ -506,8 +506,8 @@ private fun BookOverviewPanel(
 
         if (book.formulaSheet.isNotBlank()) {
             item {
-                SoraSurfaceCard(accentBorder = SoraSoftBlue, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.overview_formula_sheet), style = MaterialTheme.typography.titleSmall, color = SoraSoftBlue)
+                SoraSurfaceCard(accentBorder = tokens.info, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.overview_formula_sheet), style = MaterialTheme.typography.titleSmall, color = tokens.info)
                     Spacer(Modifier.height(6.dp))
                     SoraMarkdownText(book.formulaSheet)
                 }
@@ -576,7 +576,7 @@ private fun ContentsPanel(
                 val isSelected = ch.id == selectedChapter?.id
                 SoraSurfaceCard(
                     onClick = { onSelectChapter(ch) },
-                    accentBorder = if (isSelected) SoraViolet else null,
+                    accentBorder = if (isSelected) SoraThemeTokens.colors.accent else null,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -649,7 +649,7 @@ private fun BookExamsTab(
                         Text(preset.localizedLabel(), style = MaterialTheme.typography.titleSmall)
                         Text(preset.localizedDescription(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    SoraStatusBadge(stringResource(R.string.badge_q_min, subset.size, preset.durationMinutes), SoraViolet)
+                    SoraStatusBadge(stringResource(R.string.badge_q_min, subset.size, preset.durationMinutes), SoraThemeTokens.colors.accent)
                 }
             }
         }
@@ -671,7 +671,7 @@ private fun BookRevisionPanel(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            SoraSurfaceCard(accentBorder = SoraWarning, modifier = Modifier.fillMaxWidth()) {
+            SoraSurfaceCard(accentBorder = SoraThemeTokens.colors.warning, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.book_revision_title), style = MaterialTheme.typography.titleMedium)
                 Text(
                     stringResource(

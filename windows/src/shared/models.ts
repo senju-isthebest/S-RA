@@ -1,4 +1,5 @@
 export type AppLanguage = 'en' | 'ar';
+export type DesktopTheme = 'dark' | 'light';
 export type AiStrategy = 'AUTO' | 'OLLAMA_FIRST' | 'GEMINI_FIRST' | 'OLLAMA_ONLY' | 'GEMINI_ONLY';
 
 export interface BookPage {
@@ -45,6 +46,7 @@ export interface QuestionItem {
   correctCount?: number;
   incorrectCount?: number;
   mistakeResolved?: boolean;
+  lastAttemptAtMillis?: number;
 }
 
 export interface AnswerEvaluation {
@@ -80,7 +82,7 @@ export interface Flashcard {
   intervalDays: number;
   repetitions: number;
   nextReviewAtMillis: number;
-  lastRating?: 'EASY' | 'GOOD' | 'HARD' | 'UNSEEN';
+  lastRating?: 'EASY' | 'MEDIUM' | 'GOOD' | 'HARD' | 'UNSEEN';
   lastReviewedAtMillis?: number;
 }
 
@@ -133,6 +135,42 @@ export interface AiProviderConfig {
   timeoutMs: number;
 }
 
+export type TutorApproach =
+  | 'SOCRATIC'
+  | 'STEP_BY_STEP'
+  | 'EXAMPLES'
+  | 'EXPLAIN_SIMPLY'
+  | 'EXAM_PREP'
+  | 'MISCONCEPTION_CORRECTION'
+  | 'COMPARE_CONCEPTS'
+  | 'RESEARCH_ASSISTANCE';
+
+export type SummaryDetailLevel = 'BRIEF' | 'STANDARD' | 'DEEP' | 'EXAM_REVISION';
+
+export type StudyAssistantAction =
+  | 'QA'
+  | 'EXPLAIN_CHAPTER'
+  | 'SIMPLIFY_CONCEPT'
+  | 'CONFIGURABLE_SUMMARY'
+  | 'COMPARE_CONCEPTS'
+  | 'STEP_BY_STEP_PROBLEM'
+  | 'MISTAKE_ANALYSIS'
+  | 'REVISION_PLAN'
+  | 'TARGETED_EXAM'
+  | 'SESSION_COACHING'
+  | 'SOCRATIC_TUTOR';
+
+export type ExportDocType =
+  | 'STUDY_NOTES'
+  | 'TEXTBOOK_SUMMARY'
+  | 'GENERATED_EXAM'
+  | 'EXAM_ANSWER_KEY'
+  | 'FLASHCARDS'
+  | 'STUDY_PROGRESS_REPORT'
+  | 'CHAPTER_SUMMARY'
+  | 'LEARNING_ANALYTICS'
+  | 'REVISION_PLAN';
+
 export interface SyncOperation {
   id: string;
   opType:
@@ -177,6 +215,7 @@ export interface FirebaseDesktopConfig {
 
 export interface DesktopWorkspaceState {
   language: AppLanguage;
+  theme?: DesktopTheme;
   localOnlyPrivacyMode: boolean;
   settingsUpdatedAtMillis?: number;
   aiConfig: AiProviderConfig;

@@ -27,10 +27,7 @@ import com.example.domain.StudentToolboxEngine
 import com.example.domain.StudyAnalyticsEngine
 import com.example.ui.SoraViewModel
 import com.example.ui.components.*
-import com.example.ui.theme.SoraSoftBlue
-import com.example.ui.theme.SoraSuccess
-import com.example.ui.theme.SoraViolet
-import com.example.ui.theme.SoraWarning
+import com.example.ui.theme.SoraThemeTokens
 
 @Composable
 fun ToolsAnalyticsScreen(
@@ -121,25 +118,27 @@ private fun GlobalAnalyticsTab(
     val scholarFallback = stringResource(R.string.home_scholar_fallback)
     val analyticsTitle = stringResource(R.string.analytics_title)
 
+    val tokens = SoraThemeTokens.colors
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("analytics_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            SoraSurfaceCard(accentBorder = SoraViolet, modifier = Modifier.fillMaxWidth()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SoraSurfaceCard(accentBorder = tokens.accent, modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(analyticsTitle, style = MaterialTheme.typography.titleLarge)
                             Text(
                                 stringResource(R.string.analytics_formula_note),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = SoraSoftBlue
+                                color = tokens.info
                             )
                         }
                         FilledTonalButton(
@@ -245,7 +244,7 @@ private fun GlobalAnalyticsTab(
                                 )
                                 SoraStatusBadge(
                                     text = "${cp.masteryScore}%",
-                                    color = if (cp.masteryScore >= 75) SoraSuccess else if (cp.masteryScore >= 40) SoraWarning else MaterialTheme.colorScheme.error
+                                    color = if (cp.masteryScore >= 75) tokens.success else if (cp.masteryScore >= 40) tokens.warning else tokens.danger
                                 )
                             }
                         }
@@ -263,7 +262,7 @@ private fun GlobalAnalyticsTab(
 
         if (report.recommendations.isNotEmpty()) {
             item {
-                SoraSurfaceCard(accentBorder = SoraSoftBlue, modifier = Modifier.fillMaxWidth()) {
+                SoraSurfaceCard(accentBorder = tokens.info, modifier = Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(stringResource(R.string.analytics_recs_title), style = MaterialTheme.typography.titleSmall)
                         report.recommendations.forEach { rec ->
@@ -359,9 +358,10 @@ private fun localizedRecommendationText(rec: AnalyticsRecommendation): String = 
 
 @Composable
 private fun StatMiniCard(title: String, value: String, subtitle: String, modifier: Modifier = Modifier) {
+    val tokens = SoraThemeTokens.colors
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.small, modifier = modifier) {
         Column(modifier = Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(value, style = MaterialTheme.typography.titleMedium, color = SoraSuccess)
+            Text(value, style = MaterialTheme.typography.titleMedium, color = tokens.success)
             Text(title, style = MaterialTheme.typography.labelMedium)
             Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -386,6 +386,7 @@ private fun StudentToolboxTab(
         stringResource(R.string.tool_citations)
     )
     var selectedTool by remember { mutableIntStateOf(0) }
+    val tokens = SoraThemeTokens.colors
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("toolbox_list"),
@@ -419,10 +420,10 @@ private fun StudentToolboxTab(
                 item { Text(stringResource(R.string.formulas_core_title), style = MaterialTheme.typography.titleMedium) }
                 items(StudentToolboxEngine.formulaLibrary) { f ->
                     SoraSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                        SoraStatusBadge(localizedFormulaCategory(f.category), SoraSoftBlue)
+                        SoraStatusBadge(localizedFormulaCategory(f.category), tokens.info)
                         Spacer(Modifier.height(4.dp))
                         Text(f.name, style = MaterialTheme.typography.titleSmall)
-                        Text(SoraFormatters.ltrIsolate(f.expression), style = MaterialTheme.typography.labelLarge, color = SoraViolet)
+                        Text(SoraFormatters.ltrIsolate(f.expression), style = MaterialTheme.typography.labelLarge, color = tokens.accent)
                         Text(f.variables, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -430,7 +431,7 @@ private fun StudentToolboxTab(
                 if (bookFormulas.isNotEmpty()) {
                     item { Text(stringResource(R.string.formulas_extracted_title), style = MaterialTheme.typography.titleMedium) }
                     items(bookFormulas, key = { it.id }) { b ->
-                        SoraSurfaceCard(accentBorder = SoraViolet, modifier = Modifier.fillMaxWidth()) {
+                        SoraSurfaceCard(accentBorder = tokens.accent, modifier = Modifier.fillMaxWidth()) {
                             Text(b.title, style = MaterialTheme.typography.titleSmall)
                             Spacer(Modifier.height(4.dp))
                             SoraMarkdownText(b.formulaSheet)
@@ -505,7 +506,7 @@ private fun ScientificCalculatorCard() {
             if (resultText != null) {
                 Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(stringResource(R.string.calc_result, SoraFormatters.ltrIsolate(resultText.orEmpty())), style = MaterialTheme.typography.titleLarge, color = SoraSuccess)
+                        Text(stringResource(R.string.calc_result, SoraFormatters.ltrIsolate(resultText.orEmpty())), style = MaterialTheme.typography.titleLarge, color = SoraThemeTokens.colors.success)
                         if (steps.isNotEmpty()) {
                             Text(stringResource(R.string.calc_steps), style = MaterialTheme.typography.labelMedium)
                             steps.forEachIndexed { idx, s -> Text("${idx + 1}. ${SoraFormatters.ltrIsolate(s)}", style = MaterialTheme.typography.bodySmall) }
@@ -525,7 +526,7 @@ private fun AiEquationSolverCard(
     onClear: () -> Unit
 ) {
     var problem by remember { mutableStateOf("") }
-    SoraSurfaceCard(accentBorder = SoraViolet, modifier = Modifier.fillMaxWidth()) {
+    SoraSurfaceCard(accentBorder = SoraThemeTokens.colors.accent, modifier = Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.solver_title), style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
@@ -587,7 +588,7 @@ private fun GradeCalculatorCard() {
                 Text(
                     stringResource(R.string.grade_current_avg, "%.2f".format(weightedAvg), "%.0f".format(totalWeight)),
                     style = MaterialTheme.typography.titleSmall,
-                    color = SoraSuccess
+                    color = SoraThemeTokens.colors.success
                 )
                 scores.forEachIndexed { i, (sc, wt) ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -609,7 +610,7 @@ private fun GradeCalculatorCard() {
             }
         }
 
-        SoraSurfaceCard(accentBorder = SoraSoftBlue, modifier = Modifier.fillMaxWidth()) {
+        SoraSurfaceCard(accentBorder = SoraThemeTokens.colors.info, modifier = Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.grade_final_title), style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -620,7 +621,7 @@ private fun GradeCalculatorCard() {
                 Text(
                     stringResource(R.string.grade_needed_result, "%.1f".format(requiredFinal)),
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (requiredFinal > 100.0) SoraWarning else SoraSuccess
+                    color = if (requiredFinal > 100.0) SoraThemeTokens.colors.warning else SoraThemeTokens.colors.success
                 )
             }
         }
@@ -666,7 +667,7 @@ private fun UnitConverterCard() {
             Text(
                 SoraFormatters.ltrIsolate(stringResource(R.string.unit_conversion_eq, inputVal, fromUnit, formattedConverted, toUnit)),
                 style = MaterialTheme.typography.titleMedium,
-                color = SoraSuccess
+                color = SoraThemeTokens.colors.success
             )
         }
     }
@@ -742,7 +743,7 @@ private fun CitationOrganizerCard(
             SoraSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
-                        SoraStatusBadge(c.style, SoraViolet)
+                        SoraStatusBadge(c.style, SoraThemeTokens.colors.accent)
                         Spacer(Modifier.height(4.dp))
                         Text(c.formattedText, style = MaterialTheme.typography.bodySmall)
                     }
