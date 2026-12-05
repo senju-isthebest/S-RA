@@ -8,18 +8,23 @@ import {
   validateAskBookArgs,
   validateAuthCredentials,
   validateEvaluateAnswerArgs,
+  validateExportPdfSpec,
   validateNoteInput,
   validateSecretKeyName,
+  validateStudyAssistantInput,
   validateWorkspaceStateInput
 } from '../main/ipcValidators.js';
 import { extractPdfFromBuffer } from '../main/pdfExtractor.js';
-import { DesktopVaultStore, assertSafeChildPath } from '../main/vaultStore.js';
+import { DesktopVaultStore, assertSafeChildPath, normalizeScopeUid } from '../main/vaultStore.js';
 import { redactSecrets, routeAiRequest, validateOllamaEndpoint } from '../shared/aiRouter.js';
+import { computeDesktopAnalytics, selectDesktopQuestionsForTopicPractice } from '../shared/analyticsEngine.js';
 import { buildDesktopBook, retrievePassages } from '../shared/bookRetriever.js';
 import { ConflictResolver, processSyncQueue } from '../shared/conflictResolver.js';
 import { evaluateAnswerOffline } from '../shared/examEngine.js';
 import { DESKTOP_STRINGS } from '../shared/i18n.js';
-import type { QuestionItem } from '../shared/models.js';
+import type { ExportDocType, QuestionItem } from '../shared/models.js';
+import { DesktopExportFactory, escapeDesktopHtml, renderDesktopPrintableHtml } from '../shared/pdfExporter.js';
+import { runDesktopStudyAssistant, tutorApproachInstructions } from '../shared/studyAssistant.js';
 
 function buildMinimalPdf(pageTexts: string[]): Uint8Array {
   const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
@@ -366,4 +371,304 @@ test('DesktopVaultStore isolates workspaces per UID, IPC validators sanitize mal
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('normalizeScopeUid prevents punctuation collisions and FirebaseDesktopClient preserves themeMode/aiFallbackEnabled', async () => {
+  assert.notEqual(normalizeScopeUid('user.name'), normalizeScopeUid('user_name'));
+  assert.notEqual(normalizeScopeUid('a/b'), normalizeScopeUid('a:b'));
+  assert.equal(normalizeScopeUid('uid_A'), 'uid_A');
+
+  let capturedCommitBody = '';
+  const client = new FirebaseDesktopClient(
+    { apiKey: 'k', projectId: 'p', databaseId: 'db' },
+    async (url, init) => {
+      const s = String(url);
+      if (s.includes(':commit')) {
+        capturedCommitBody = String(init?.body ?? '');
+        return new Response(JSON.stringify({ writeResults: [{}] }), { status: 200 });
+      }
+      if (s.includes('/preferences')) {
+        return new Response(
+          JSON.stringify({
+            documents: [
+              {
+                name: 'projects/p/databases/db/documents/users/u1/preferences/app',
+                fields: {
+                  themeMode: { stringValue: 'LIGHT' },
+                  languageCode: { stringValue: 'ar' },
+                  aiStrategy: { stringValue: 'OLLAMA_ONLY' },
+                  aiFallbackEnabled: { booleanValue: false },
+                  ollamaModel: { stringValue: 'qwen2.5:3b' },
+                  geminiModel: { stringValue: 'gemini-3-flash-preview' },
+                  aiTimeoutMs: { integerValue: '45000' },
+                  clientUpdatedAtMillis: { integerValue: '9999' }
+                }
+              }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ documents: [] }), { status: 200 });
+    }
+  );
+  const session = {
+    uid: 'u1',
+    email: 'a@b.c',
+    displayName: 'A',
+    idToken: 'tok',
+    refreshToken: 'ref',
+    expiresAtMillis: Date.now() + 60_000
+  };
+  await client.pushOperation(
+    {
+      id: 'pref1',
+      opType: 'SYNC_PREFS',
+      entityId: 'app',
+      payloadJson: JSON.stringify({ themeMode: 'LIGHT', languageCode: 'ar', aiFallbackEnabled: false }),
+      createdAtMillis: 100,
+      attempts: 0,
+      lastError: ''
+    },
+    session
+  );
+  assert.ok(capturedCommitBody.includes('"LIGHT"'));
+  assert.ok(capturedCommitBody.includes('"booleanValue":false'));
+
+  const pulled = await client.pullWorkspace(session);
+  assert.equal(pulled.preferences?.theme, 'light');
+  assert.equal(pulled.preferences?.language, 'ar');
+  assert.equal(pulled.preferences?.aiConfig.fallbackEnabled, false);
+});
+
+test('computeDesktopAnalytics enforces honest zero progress for unread books and computes streak, topics, and deltas', () => {
+  const now = new Date(2026, 6, 15, 14, 0, 0).getTime();
+  const day = 86_400_000;
+  const { book } = buildDesktopBook('Mechanics', 'Physics', 'Newton laws and momentum.\n\nThermodynamics and entropy.');
+  book.currentPage = book.totalPages; // passive reader cursor must NOT inflate overallProgressPercent
+
+  const emptyAssessments = computeDesktopAnalytics({
+    books: [book],
+    questions: [],
+    flashcards: [],
+    exams: [],
+    notes: [],
+    nowMillis: now
+  });
+  assert.equal(emptyAssessments.overallProgressPercent, 0);
+  assert.equal(emptyAssessments.reliableStreakDays, 0);
+  assert.equal(emptyAssessments.hasReliableTimelineData, false);
+
+  const qWeak: QuestionItem = {
+    id: 'qw1',
+    bookId: book.id,
+    chapterNumber: 1,
+    sourcePage: 1,
+    questionType: 'MCQ',
+    difficulty: 'MEDIUM',
+    marks: 2,
+    questionText: 'What is impulse?',
+    options: ['F*t', 'm*a'],
+    correctAnswer: 'F*t',
+    explanation: '',
+    topic: 'Momentum',
+    attempts: 4,
+    correctCount: 1,
+    incorrectCount: 3,
+    mistakeResolved: false,
+    lastAttemptAtMillis: now
+  };
+  const qStrong: QuestionItem = {
+    id: 'qs1',
+    bookId: book.id,
+    chapterNumber: 1,
+    sourcePage: 2,
+    questionType: 'MCQ',
+    difficulty: 'EASY',
+    marks: 2,
+    questionText: 'Entropy tendency?',
+    options: ['Increases', 'Decreases'],
+    correctAnswer: 'Increases',
+    explanation: '',
+    topic: 'Entropy',
+    attempts: 5,
+    correctCount: 5,
+    incorrectCount: 0,
+    mistakeResolved: true,
+    lastAttemptAtMillis: now - day
+  };
+
+  const report = computeDesktopAnalytics({
+    books: [book],
+    questions: [qWeak, qStrong],
+    flashcards: [
+      {
+        id: 'f1',
+        bookId: book.id,
+        chapterNumber: 1,
+        front: 'F=ma',
+        back: 'Newton II',
+        easeFactor: 2.5,
+        intervalDays: 6,
+        repetitions: 2,
+        nextReviewAtMillis: now - 1000,
+        lastRating: 'EASY',
+        lastReviewedAtMillis: now - 2 * day
+      }
+    ],
+    exams: [
+      {
+        id: 'e1',
+        title: 'Midterm 1',
+        bookId: book.id,
+        questionIds: ['qw1'],
+        answersByQuestionId: { qw1: 'm*a' },
+        score: 6,
+        totalMarks: 10,
+        percentage: 60,
+        createdAtMillis: now - 10 * day,
+        submittedAtMillis: now - 10 * day,
+        timeSpentSeconds: 900,
+        status: 'SUBMITTED'
+      },
+      {
+        id: 'e2',
+        title: 'Midterm 2',
+        bookId: book.id,
+        questionIds: ['qs1'],
+        answersByQuestionId: { qs1: 'Increases' },
+        score: 9,
+        totalMarks: 10,
+        percentage: 90,
+        createdAtMillis: now,
+        submittedAtMillis: now,
+        timeSpentSeconds: 600,
+        status: 'SUBMITTED'
+      }
+    ],
+    notes: [],
+    focusSessions: [{ id: 'fs1', subjectName: 'Physics', bookId: book.id, durationMinutes: 35, completedAtMillis: now }],
+    nowMillis: now
+  });
+
+  assert.equal(report.dailyActivity.length, 7);
+  assert.equal(report.weeklyActivity.length, 4);
+  assert.equal(report.reliableStreakDays, 3);
+  assert.equal(report.isStreakVerifiedFromHistory, true);
+  assert.equal(report.weakTopics[0].topic, 'Momentum');
+  assert.equal(report.strongTopics[0].topic, 'Entropy');
+  assert.equal(report.periodComparison.examAvgDeltaPercent, 30);
+  assert.equal(report.dueFlashcardsCount, 1);
+
+  const selected = selectDesktopQuestionsForTopicPractice([qWeak, qStrong], [book], report.weakTopics[0]);
+  assert.deepEqual(selected.map((q) => q.id), ['qw1']);
+});
+
+test('DesktopExportFactory renders all 9 printable templates with XSS escaping, RTL, and secret redaction', () => {
+  const { book, questions, flashcards } = buildDesktopBook('Quantum <script>alert(1)</script>', 'Physics', 'Chapter 1 Waves');
+  const report = computeDesktopAnalytics({
+    books: [book],
+    questions,
+    flashcards,
+    exams: [],
+    notes: []
+  });
+  const secret = 'AIzaDesktopTopSecret999';
+  const notes = [
+    {
+      id: 'n1',
+      bookId: book.id,
+      linkedPage: 1,
+      title: `Key <img onerror=alert(1)> ${secret}`,
+      contentMarkdown: 'Wave-particle duality',
+      updatedAtMillis: Date.now()
+    }
+  ];
+  const requests = [
+    DesktopExportFactory.forStudyNotes(notes, book.title, 'Student', 'ar', [secret]),
+    DesktopExportFactory.forTextbookSummary(book, 'Student', 'en', [secret]),
+    DesktopExportFactory.forChapterSummary(book.title, book.chapters[0], 'Chapter text', 'Student', 'ar', [secret]),
+    DesktopExportFactory.forGeneratedExam('Mock Exam', questions, 'Student', 'en', [secret]),
+    DesktopExportFactory.forExamAnswerKey('Answer Key', questions, undefined, 'Student', 'en', [secret]),
+    DesktopExportFactory.forFlashcards('Deck', flashcards, 'Student', 'ar', [secret]),
+    DesktopExportFactory.forStudyProgressReport(report, [book], 'Student', 'en', [secret]),
+    DesktopExportFactory.forLearningAnalytics(report, 'Student', 'ar', [secret]),
+    DesktopExportFactory.forRevisionPlan(
+      { summary: 'Focus Waves', focusAreas: ['Waves'], steps: [], studyCoachTip: 'Practice daily' },
+      book.title,
+      'Student',
+      'en',
+      [secret]
+    )
+  ];
+  const coveredTypes = new Set<ExportDocType>();
+  for (const req of requests) {
+    coveredTypes.add(req.docType);
+    const html = renderDesktopPrintableHtml(req);
+    assert.ok(html.includes(req.language === 'ar' ? 'dir="rtl"' : 'dir="ltr"'));
+    assert.equal(html.includes('<script>alert(1)</script>'), false);
+    assert.equal(html.includes('<img onerror='), false);
+    assert.equal(html.includes(secret), false);
+  }
+  assert.equal(coveredTypes.size, 9);
+  assert.equal(escapeDesktopHtml(`<a>"b"&'c'</a>`), '&lt;a&gt;&quot;b&quot;&amp;&#39;c&#39;&lt;/a&gt;');
+
+  assert.equal(validateExportPdfSpec({ docType: 'LEARNING_ANALYTICS' }).docType, 'LEARNING_ANALYTICS');
+  assert.throws(() => validateExportPdfSpec({ docType: 'UNKNOWN' }), /Unsupported export document type/);
+});
+
+test('runDesktopStudyAssistant parses JSON diagnostics/plans/exams and validates IPC payloads', async () => {
+  assert.ok(tutorApproachInstructions('SOCRATIC').includes('Socratic'));
+  assert.ok(tutorApproachInstructions('EXAM_PREP').includes('exam question'));
+
+  const aiConfig = {
+    strategy: 'GEMINI_ONLY' as const,
+    fallbackEnabled: false,
+    ollamaEndpoint: 'http://127.0.0.1:11434',
+    ollamaModel: 'llama3.2:3b',
+    geminiModel: 'gemini-3-flash-preview',
+    timeoutMs: 5000
+  };
+  const { book } = buildDesktopBook('Chem', 'Chemistry', 'Acids donate protons; bases accept protons.');
+  const rev = await runDesktopStudyAssistant(
+    { action: 'REVISION_PLAN', book },
+    'en',
+    aiConfig,
+    'gem-secret',
+    false,
+    async () =>
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      summary: '2-day Chemistry focus',
+                      focusAreas: ['Acids'],
+                      studyCoachTip: 'Drill pH calculations.',
+                      steps: [{ dayLabel: 'Day 1', topic: 'Acids', chapterNumber: 1, taskType: 'REVISION', durationMinutes: 30, priority: 'HIGH', goal: 'Master Brønsted' }]
+                    })
+                  }
+                ]
+              }
+            }
+          ]
+        }),
+        { status: 200 }
+      )
+  );
+  assert.equal(rev.revisionPlan?.steps.length, 1);
+  assert.equal(rev.revisionPlan?.focusAreas[0], 'Acids');
+
+  await assert.rejects(
+    () => runDesktopStudyAssistant({ action: 'QA', userPrompt: 'Hello', book }, 'en', aiConfig, 'gem-secret', true, fetch),
+    /Local-Only Privacy Mode/
+  );
+
+  const validReq = validateStudyAssistantInput({ action: 'SOCRATIC_TUTOR', tutorApproach: 'STEP_BY_STEP', questionCount: 20 });
+  assert.equal(validReq.tutorApproach, 'STEP_BY_STEP');
+  assert.equal(validReq.questionCount, 8);
+  assert.throws(() => validateStudyAssistantInput({ action: 'BAD_ACTION' }), /Unsupported study assistant action/);
 });

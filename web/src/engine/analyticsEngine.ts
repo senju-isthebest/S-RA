@@ -24,6 +24,8 @@ export interface DailyActivityPoint {
   examsSubmitted: number;
   avgExamPercent: number | null;
   flashcardsReviewed: number;
+  /** Dated question attempts (from attempt history / last-attempt timestamps) on this day. */
+  questionsPracticed: number;
   tasksCompleted: number;
   notesUpdated: number;
   totalEvents: number;
@@ -36,6 +38,7 @@ export interface WeeklyActivitySummary {
   studyMinutes: number;
   examsSubmitted: number;
   avgExamPercent: number | null;
+  questionsPracticed: number;
   totalEvents: number;
 }
 
@@ -64,7 +67,14 @@ export interface PeriodComparison {
 export interface SubjectProgressMetric {
   subjectName: string;
   bookCount: number;
+  /**
+   * @deprecated Position-based, not completion. Kept for backward compatibility;
+   * prefer `readerPositionPageSum` / `totalPagesCount`.
+   */
   readingProgressPercent: number;
+  /** Sum of the learners' current reader positions in this subject's books. */
+  readerPositionPageSum: number;
+  totalPagesCount: number;
   focusMinutes: number;
   questionAccuracyPercent: number | null;
 }
@@ -91,8 +101,15 @@ export interface StudyAnalyticsReport {
   hasAnyActivityData: boolean;
   hasReliableTimelineData: boolean;
   overallProgressPercent: number;
+  /**
+   * @deprecated A reader position is a bookmark, not completed learning. Kept for
+   * backward compatibility; it no longer contributes to `overallProgressPercent`.
+   */
   readingCompletionPercent: number;
+  /** @deprecated Alias of `readerPositionPageSum`. */
   totalPagesRead: number;
+  /** Sum of current reader positions across all books (each at least page 1, capped at the book length). */
+  readerPositionPageSum: number;
   totalPagesCount: number;
   chaptersTotalCount: number;
   chaptersSummarizedCount: number;
@@ -142,6 +159,76 @@ interface TimedEvent {
   flashcardReviewed: boolean;
   taskCompleted: boolean;
   noteUpdated: boolean;
+  questionPracticed?: boolean;
+}
+
+function isUsableTimestamp(value: unknown, nowMillis: number): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= nowMillis;
+}
+
+/**
+ * Display/grouping name of a question's topic. Shared by analytics bucketing and
+ * practice selection so both always agree on what a "topic" is.
+ */
+function questionTopicName(question: QuestionItem, book: Book | undefined): string {
+  const chapterTitle = book?.chapters?.find((c) => c.chapterNumber === question.chapterNumber)?.title;
+  return question.topic?.trim() || chapterTitle?.trim() || `Ch.${question.chapterNumber}`;
+}
+
+export interface TopicPracticeTarget {
+  bookId: string;
+  chapterNumber: number;
+  /** Empty string means "the whole chapter". */
+  topic: string;
+}
+
+/**
+ * Builds a practice pool for one topic from the saved question bank.
+ *
+ * Priority: unresolved mistakes, then never-attempted questions, then everything
+ * else (weakest accuracy first). When `preferredDifficulty` is given it only breaks
+ * ties inside a priority tier, so it can never hide a mistake the learner still owes.
+ */
+export function selectQuestionsForTopicPractice(
+  questions: QuestionItem[],
+  books: Book[],
+  target: TopicPracticeTarget,
+  limit = 12,
+  preferredDifficulty?: QuestionItem['difficulty']
+): QuestionItem[] {
+  const bookById = new Map(books.map((b) => [b.id, b]));
+  const wantedTopic = target.topic.trim().toLowerCase();
+  const tier = (q: QuestionItem): number => {
+    if ((q.incorrectCount ?? 0) > 0 && !q.mistakeResolved) return 0;
+    if ((q.attempts ?? 0) === 0) return 1;
+    return 2;
+  };
+  const accuracy = (q: QuestionItem): number => Math.min(1, (q.correctCount ?? 0) / Math.max(1, q.attempts ?? 0));
+  const difficultyRank = (q: QuestionItem): number => (preferredDifficulty && q.difficulty === preferredDifficulty ? 0 : 1);
+
+  return questions
+    .filter((q) => {
+      if (q.bookId !== target.bookId || q.chapterNumber !== target.chapterNumber) return false;
+      if (!wantedTopic) return true;
+      return questionTopicName(q, bookById.get(q.bookId)).toLowerCase() === wantedTopic;
+    })
+    .sort((a, b) => {
+      const ta = tier(a);
+      const tb = tier(b);
+      if (ta !== tb) return ta - tb;
+      const byDifficulty = difficultyRank(a) - difficultyRank(b);
+      if (byDifficulty !== 0) return byDifficulty;
+      if (ta === 0) {
+        return (b.incorrectCount ?? 0) - (a.incorrectCount ?? 0)
+          || (a.lastAttemptAtMillis ?? 0) - (b.lastAttemptAtMillis ?? 0)
+          || a.id.localeCompare(b.id);
+      }
+      if (ta === 1) return a.sourcePage - b.sourcePage || a.id.localeCompare(b.id);
+      return accuracy(a) - accuracy(b)
+        || (a.lastAttemptAtMillis ?? 0) - (b.lastAttemptAtMillis ?? 0)
+        || a.id.localeCompare(b.id);
+    })
+    .slice(0, Math.max(1, Math.floor(limit)));
 }
 
 export function computeStudyAnalytics(input: {
@@ -159,12 +246,12 @@ export function computeStudyAnalytics(input: {
   const tasks = input.tasks ?? [];
 
   const totalPagesCount = input.books.reduce((acc, b) => acc + Math.max(0, b.totalPages), 0);
-  const totalPagesRead = input.books.reduce(
+  const readerPositionPageSum = input.books.reduce(
     (acc, b) => acc + (b.totalPages <= 0 ? 0 : Math.min(b.totalPages, Math.max(1, b.currentPage))),
     0
   );
   const readingCompletionPercent =
-    totalPagesCount > 0 ? Math.min(100, Math.round((totalPagesRead / totalPagesCount) * 100)) : 0;
+    totalPagesCount > 0 ? Math.min(100, Math.round((readerPositionPageSum / totalPagesCount) * 100)) : 0;
 
   const allChapters = input.books.flatMap((b) => b.chapters ?? []);
   const chaptersTotalCount = allChapters.length;
@@ -194,7 +281,7 @@ export function computeStudyAnalytics(input: {
   const totalRecordedFocusMinutes = focusSessions.reduce((acc, fs) => acc + Math.max(0, fs.durationMinutes), 0);
 
   const progressSignals: number[] = [];
-  if (input.books.length > 0 && readingCompletionPercent > 0) progressSignals.push(readingCompletionPercent);
+  // Reader position is deliberately NOT a progress signal: a default page-1 bookmark is not learning.
   if (totalAttempts > 0) progressSignals.push(questionAccuracyPercent);
   if (submittedExams.length > 0) progressSignals.push(avgExamScorePercent);
   if (reviewedCards.length > 0) progressSignals.push(flashcardRetentionPercent);
@@ -239,6 +326,20 @@ export function computeStudyAnalytics(input: {
     }
   }
 
+  // Dated question practice: every real attempt timestamp (bounded history plus the
+  // last-attempt marker, de-duplicated). Undated legacy counters and future-dated
+  // values are ignored rather than being assigned to today.
+  for (const q of input.questions) {
+    const stamps = new Set<number>();
+    for (const entry of Array.isArray(q.attemptHistory) ? q.attemptHistory : []) {
+      if (isUsableTimestamp(entry?.atMillis, nowMillis)) stamps.add(entry.atMillis);
+    }
+    if (isUsableTimestamp(q.lastAttemptAtMillis, nowMillis)) stamps.add(q.lastAttemptAtMillis);
+    for (const ts of stamps) {
+      events.push({ ts, studyMinutes: 0, examPercent: null, flashcardReviewed: false, taskCompleted: false, noteUpdated: false, questionPracticed: true });
+    }
+  }
+
   const eventsByDate = new Map<string, TimedEvent[]>();
   for (const ev of events) {
     const k = toLocalDateKey(ev.ts);
@@ -264,6 +365,7 @@ export function computeStudyAnalytics(input: {
       examsSubmitted: examScores.length,
       avgExamPercent: examScores.length > 0 ? examScores.reduce((a, b) => a + b, 0) / examScores.length : null,
       flashcardsReviewed: evs.filter((e) => e.flashcardReviewed).length,
+      questionsPracticed: evs.filter((e) => e.questionPracticed).length,
       tasksCompleted: evs.filter((e) => e.taskCompleted).length,
       notesUpdated: evs.filter((e) => e.noteUpdated).length,
       totalEvents: evs.length
@@ -288,6 +390,7 @@ export function computeStudyAnalytics(input: {
       studyMinutes: evs.reduce((a, b) => a + b.studyMinutes, 0),
       examsSubmitted: examScores.length,
       avgExamPercent: examScores.length > 0 ? examScores.reduce((a, b) => a + b, 0) / examScores.length : null,
+      questionsPracticed: evs.filter((e) => e.questionPracticed).length,
       totalEvents: evs.length
     });
   }
@@ -359,6 +462,8 @@ export function computeStudyAnalytics(input: {
       subjectName,
       bookCount: subjBooks.length,
       readingProgressPercent: totalP > 0 ? Math.min(100, Math.round((readP / totalP) * 100)) : 0,
+      readerPositionPageSum: readP,
+      totalPagesCount: totalP,
       focusMinutes: subjFocus,
       questionAccuracyPercent: qAtt > 0 ? Math.min(100, Math.round((qCor / qAtt) * 100)) : null
     };
@@ -369,8 +474,7 @@ export function computeStudyAnalytics(input: {
   const topicBuckets = new Map<string, QuestionItem[]>();
   for (const q of input.questions) {
     if ((q.attempts ?? 0) === 0 && (q.incorrectCount ?? 0) === 0) continue;
-    const chTitle = bookById.get(q.bookId)?.chapters?.find((c) => c.chapterNumber === q.chapterNumber)?.title;
-    const topic = q.topic?.trim() || chTitle || `Ch.${q.chapterNumber}`;
+    const topic = questionTopicName(q, bookById.get(q.bookId));
     const key = `${q.bookId}::${q.chapterNumber}::${topic}`;
     const arr = topicBuckets.get(key) ?? [];
     arr.push(q);
@@ -450,7 +554,8 @@ export function computeStudyAnalytics(input: {
     hasReliableTimelineData: events.length > 0,
     overallProgressPercent,
     readingCompletionPercent,
-    totalPagesRead,
+    totalPagesRead: readerPositionPageSum,
+    readerPositionPageSum,
     totalPagesCount,
     chaptersTotalCount,
     chaptersSummarizedCount,

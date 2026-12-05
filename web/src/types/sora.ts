@@ -1,6 +1,23 @@
 export type AppLanguage = 'en' | 'ar';
 
-export type AiStrategy = 'AUTO' | 'OLLAMA_FIRST' | 'GEMINI_FIRST' | 'OLLAMA_ONLY' | 'GEMINI_ONLY';
+export type ThemeMode = 'DARK' | 'LIGHT';
+
+export type TutorApproach =
+  | 'SOCRATIC'
+  | 'STEP_BY_STEP'
+  | 'EXAMPLES'
+  | 'EXPLAIN_SIMPLY'
+  | 'EXAM_PREP'
+  | 'MISCONCEPTION_CORRECTION'
+  | 'COMPARE_CONCEPTS'
+  | 'RESEARCH_ASSISTANCE';
+
+export type AiStrategy =
+  | 'AUTO'
+  | 'OLLAMA_FIRST'
+  | 'GEMINI_FIRST'
+  | 'OLLAMA_ONLY'
+  | 'GEMINI_ONLY';
 
 export type QuestionType =
   | 'MCQ'
@@ -53,6 +70,11 @@ export interface Book {
   pages: BookPage[];
 }
 
+export interface QuestionAttempt {
+  atMillis: number;
+  correct: boolean;
+}
+
 export interface QuestionItem {
   id: string;
   bookId: string;
@@ -70,6 +92,8 @@ export interface QuestionItem {
   correctCount?: number;
   incorrectCount?: number;
   mistakeResolved?: boolean;
+  attemptHistory?: QuestionAttempt[];
+  lastAttemptAtMillis?: number;
 }
 
 export interface AnswerEvaluation {
@@ -107,7 +131,11 @@ export interface Flashcard {
   intervalDays: number;
   repetitions: number;
   nextReviewAtMillis: number;
-  lastRating?: 'EASY' | 'GOOD' | 'HARD' | 'UNSEEN';
+  /**
+   * Review ratings use the HARD / MEDIUM / EASY scale of the review UI and SM-2 scheduler.
+   * `GOOD` is a legacy synonym of `MEDIUM` that may still exist in older saved or synced data.
+   */
+  lastRating?: 'EASY' | 'MEDIUM' | 'GOOD' | 'HARD' | 'UNSEEN';
   lastReviewedAtMillis?: number;
 }
 
@@ -150,6 +178,77 @@ export interface RetrievedPassage {
   pageNumber: number;
   score: number;
   excerpt: string;
+  expandedTerms: string[];
+  queryCoveragePercent: number;
+}
+
+export interface StudyArtifact {
+  title: string;
+  contentMarkdown: string;
+  sourcePages: number[];
+  generationMode?: 'SOURCE' | 'AI';
+  generatedQuestions?: QuestionItem[];
+}
+
+export type SavedStudyArtifactKind =
+  | 'STUDY_GUIDE'
+  | 'QUESTION_BANK'
+  | 'FLASHCARD_SHEET'
+  | 'PRACTICE_QUIZ'
+  | 'GLOSSARY'
+  | 'LESSON_PLAN'
+  | 'COMPARISON_TABLE';
+
+export interface SavedStudyArtifact {
+  id: string;
+  bookId: string;
+  bookTitle: string;
+  kind: SavedStudyArtifactKind;
+  title: string;
+  contentMarkdown: string;
+  sourcePages: number[];
+  generationMode: 'SOURCE' | 'AI';
+  createdAtMillis: number;
+  updatedAtMillis: number;
+  generatedQuestionCount?: number;
+}
+
+export interface ClassroomLesson {
+  id: string;
+  title: string;
+  explanation: string;
+  sourcePages: number[];
+  reflectionQuestion: string;
+  hint: string;
+  selfCheck: string;
+  learningObjectives?: string[];
+}
+
+export interface InteractiveClassroom {
+  id: string;
+  bookId: string;
+  title: string;
+  description: string;
+  createdAtMillis: number;
+  generationMode: 'SOURCE_GUIDED' | 'AI';
+  lessons: ClassroomLesson[];
+  completedLessonIds: string[];
+}
+
+export type Classroom = InteractiveClassroom;
+
+export interface TutorTurn {
+  role: 'student' | 'tutor';
+  text: string;
+  atMillis: number;
+}
+
+export interface TutorConversation {
+  id: string;
+  bookId?: string;
+  title: string;
+  updatedAtMillis: number;
+  turns: TutorTurn[];
 }
 
 export interface AiProviderConfig {
@@ -165,12 +264,20 @@ export interface AiProviderConfig {
 
 export interface UserSettings {
   language: AppLanguage;
+  themeMode: ThemeMode;
+  tutorApproach: TutorApproach;
   localOnlyPrivacyMode: boolean;
   aiConfig: AiProviderConfig;
   updatedAtMillis: number;
 }
 
-export type SyncStatus = 'IDLE' | 'SYNCING' | 'SYNCED' | 'OFFLINE_QUEUED' | 'CONFLICT_RESOLVED' | 'ERROR';
+export type SyncStatus =
+  | 'IDLE'
+  | 'SYNCING'
+  | 'SYNCED'
+  | 'OFFLINE_QUEUED'
+  | 'CONFLICT_RESOLVED'
+  | 'ERROR';
 
 export interface SyncOperation {
   id: string;
@@ -180,6 +287,7 @@ export interface SyncOperation {
     | 'DELETE_BOOK'
     | 'UPSERT_NOTE'
     | 'DELETE_NOTE'
+    | 'UPSERT_FLASHCARD'
     | 'SUBMIT_EXAM'
     | 'SYNC_PREFS';
   entityId: string;
@@ -216,5 +324,8 @@ export interface SoraWorkspaceState {
   notes: StudyNote[];
   focusSessions?: FocusSession[];
   tasks?: PlannerTask[];
+  studyArtifacts?: SavedStudyArtifact[];
+  classrooms?: InteractiveClassroom[];
+  tutorConversations?: TutorConversation[];
   settings: UserSettings;
 }

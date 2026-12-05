@@ -36,7 +36,7 @@ import com.example.ui.components.*
 import com.example.ui.theme.SoraSoftBlue
 import com.example.ui.theme.SoraSuccess
 import com.example.ui.theme.SoraThemeMode
-import com.example.ui.theme.SoraViolet
+import com.example.ui.theme.SoraThemeTokens
 import com.example.ui.theme.SoraWarning
 
 @Composable
@@ -107,6 +107,7 @@ fun HomeDashboardScreen(
     } ?: listOf("continue", "quick_actions", "revision_queue", "tasks", "exams", "weak_topics", "library")
 
     val scholarFallback = stringResource(R.string.home_scholar_fallback)
+    val tokens = SoraThemeTokens.colors
 
     LazyColumn(
         modifier = Modifier
@@ -133,7 +134,7 @@ fun HomeDashboardScreen(
                         .matchParentSize()
                         .background(
                             Brush.horizontalGradient(
-                                listOf(Color(0xE612141E), Color(0xB3191D2D))
+                                listOf(tokens.heroStart, tokens.heroEnd)
                             )
                         )
                 )
@@ -146,7 +147,7 @@ fun HomeDashboardScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
                                 text = stringResource(
                                     R.string.home_welcome,
@@ -160,7 +161,7 @@ fun HomeDashboardScreen(
                             Text(
                                 text = stringResource(R.string.home_subtitle_counts, activeBooks.size, dueCardsCount),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFC9D0E8)
+                                color = Color(0xFFD2D8EE)
                             )
                         }
                         SoraLanguageSwitcher(
@@ -178,18 +179,19 @@ fun HomeDashboardScreen(
                         val syncTint = when (syncState.status) {
                             SyncStatus.SYNCED -> SoraSuccess
                             SyncStatus.SYNCING -> SoraSoftBlue
-                            SyncStatus.ERROR -> MaterialTheme.colorScheme.error
+                            SyncStatus.ERROR -> Color(0xFFFCA5A5)
                             SyncStatus.OFFLINE_QUEUED, SyncStatus.CONFLICT_RESOLVED -> SoraWarning
                             SyncStatus.IDLE -> Color.White
                         }
                         Surface(
                             onClick = onOpenSyncCenter,
                             color = Color.White.copy(alpha = 0.14f),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.heightIn(min = 36.dp).testTag("open_sync_center_button")
+                            shape = RoundedCornerShape(24.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("open_sync_center_button")
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -327,7 +329,7 @@ fun HomeDashboardScreen(
                         } else {
                             SoraSurfaceCard(
                                 onClick = { onOpenBook(latestBook) },
-                                accentBorder = SoraViolet,
+                                accentBorder = tokens.accent,
                                 modifier = Modifier.fillMaxWidth().testTag("continue_book_card")
                             ) {
                                 Row(
@@ -351,7 +353,7 @@ fun HomeDashboardScreen(
                                             progress = {
                                                 (latestBook.currentPage.toFloat() / latestBook.totalPages.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
                                             },
-                                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                                            modifier = Modifier.fillMaxWidth().height(7.dp).clip(RoundedCornerShape(4.dp))
                                         )
                                     }
                                     Icon(
@@ -393,9 +395,9 @@ fun HomeDashboardScreen(
                                         SoraStatusBadge(
                                             text = SoraFormatters.ltrIsolate(stringResource(R.string.home_priority_rank, item.priorityRank)),
                                             color = when (item.priorityRank) {
-                                                1 -> MaterialTheme.colorScheme.error
-                                                2 -> SoraWarning
-                                                else -> SoraSoftBlue
+                                                1 -> tokens.danger
+                                                2 -> tokens.warning
+                                                else -> tokens.info
                                             }
                                         )
                                         Column(modifier = Modifier.weight(1f)) {
@@ -445,7 +447,7 @@ fun HomeDashboardScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        SoraStatusBadge(localizedTaskType(task.taskType), SoraViolet)
+                                        SoraStatusBadge(localizedTaskType(task.taskType), tokens.accent)
                                     }
                                 }
                             }
@@ -463,7 +465,7 @@ fun HomeDashboardScreen(
                             )
                             upcomingExams.take(2).forEach { ex ->
                                 val days = ((ex.dueDateMillis - System.currentTimeMillis()) / 86_400_000L).coerceAtLeast(0L)
-                                SoraSurfaceCard(modifier = Modifier.fillMaxWidth(), accentBorder = SoraWarning) {
+                                SoraSurfaceCard(modifier = Modifier.fillMaxWidth(), accentBorder = tokens.warning) {
                                     Row(horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(ex.title, style = MaterialTheme.typography.titleSmall)
@@ -473,7 +475,7 @@ fun HomeDashboardScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        SoraStatusBadge(stringResource(R.string.home_days_left, days), SoraWarning, Icons.Rounded.Event)
+                                        SoraStatusBadge(stringResource(R.string.home_days_left, days), tokens.warning, Icons.Rounded.Event)
                                     }
                                 }
                             }
@@ -491,7 +493,7 @@ fun HomeDashboardScreen(
                                         Text(
                                             stringResource(R.string.home_percent_value, rec.percentage.toInt()),
                                             style = MaterialTheme.typography.titleMedium,
-                                            color = SoraSuccess
+                                            color = tokens.success
                                         )
                                     }
                                 }
@@ -508,7 +510,7 @@ fun HomeDashboardScreen(
                                 SoraBarChart(
                                     entries = weakTopics.map { (topic, list) -> topic to (list.size * 10f).coerceAtMost(100f) },
                                     maxValue = 100f,
-                                    barColor = MaterialTheme.colorScheme.error
+                                    barColor = tokens.danger
                                 )
                             }
                         }
@@ -527,7 +529,7 @@ fun HomeDashboardScreen(
                                 items(activeBooks.take(5), key = { it.id }) { book ->
                                     SoraSurfaceCard(
                                         onClick = { onOpenBook(book) },
-                                        modifier = Modifier.width(210.dp)
+                                        modifier = Modifier.width(214.dp)
                                     ) {
                                         Text(book.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         Spacer(Modifier.height(4.dp))
@@ -535,7 +537,7 @@ fun HomeDashboardScreen(
                                         Spacer(Modifier.height(8.dp))
                                         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                                             Text(stringResource(R.string.home_pages_short, book.totalPages), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Text(stringResource(R.string.home_mastery_badge, book.masteryScore), style = MaterialTheme.typography.labelSmall, color = SoraSuccess)
+                                            Text(stringResource(R.string.home_mastery_badge, book.masteryScore), style = MaterialTheme.typography.labelSmall, color = tokens.success)
                                         }
                                     }
                                 }

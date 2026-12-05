@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -15,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -24,13 +26,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.example.ui.theme.SoraSoftBlue
-import com.example.ui.theme.SoraSuccess
-import com.example.ui.theme.SoraViolet
-import com.example.ui.theme.SoraWarning
+import com.example.ui.theme.SoraThemeTokens
 
 @Composable
 fun SoraSurfaceCard(
@@ -39,12 +39,15 @@ fun SoraSurfaceCard(
     accentBorder: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val tokens = SoraThemeTokens.colors
     val border = BorderStroke(
-        1.dp,
-        accentBorder?.copy(alpha = 0.45f) ?: MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+        width = if (accentBorder != null) 1.25.dp else 1.dp,
+        color = accentBorder?.copy(alpha = if (tokens.isDark) 0.45f else 0.35f)
+            ?: tokens.subtleStroke.copy(alpha = if (tokens.isDark) 0.65f else 0.75f)
     )
     Card(
         modifier = modifier
+            .clip(MaterialTheme.shapes.medium)
             .then(
                 if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
             ),
@@ -53,7 +56,9 @@ fun SoraSurfaceCard(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         ),
         border = border,
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = if (tokens.isDark) 0.dp else 1.dp
+        )
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -75,7 +80,10 @@ fun SoraSectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleLarge,
@@ -90,8 +98,15 @@ fun SoraSectionHeader(
             }
         }
         if (actionLabel != null && onAction != null) {
-            TextButton(onClick = onAction) {
-                Text(actionLabel, color = MaterialTheme.colorScheme.primary)
+            TextButton(
+                onClick = onAction,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text(
+                    text = actionLabel,
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelLarge
+                )
             }
         }
     }
@@ -104,13 +119,20 @@ fun SoraMasteryRing(
     strokeWidth: Dp = 5.dp,
     label: String? = null
 ) {
+    val tokens = SoraThemeTokens.colors
     val clamped = progressPercent.coerceIn(0, 100)
-    val trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = clamped / 100f,
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "mastery_ring_progress"
+    )
+    val trackColor = MaterialTheme.colorScheme.outline.copy(alpha = if (tokens.isDark) 0.35f else 0.25f)
     val activeColor = when {
-        clamped >= 80 -> SoraSuccess
-        clamped >= 50 -> SoraSoftBlue
-        else -> SoraViolet
+        clamped >= 80 -> tokens.success
+        clamped >= 50 -> tokens.info
+        else -> MaterialTheme.colorScheme.primary
     }
+    val gradientStart = MaterialTheme.colorScheme.primary
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier.size(size)
@@ -124,13 +146,15 @@ fun SoraMasteryRing(
                 useCenter = false,
                 style = Stroke(width = strokePx, cap = StrokeCap.Round)
             )
-            drawArc(
-                brush = Brush.sweepGradient(listOf(SoraViolet, activeColor, SoraViolet)),
-                startAngle = -90f,
-                sweepAngle = (clamped / 100f) * 360f,
-                useCenter = false,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round)
-            )
+            if (animatedProgress > 0f) {
+                drawArc(
+                    brush = Brush.sweepGradient(listOf(gradientStart, activeColor, gradientStart)),
+                    startAngle = -90f,
+                    sweepAngle = animatedProgress * 360f,
+                    useCenter = false,
+                    style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                )
+            }
         }
         Text(
             text = label ?: "$clamped%",
@@ -145,29 +169,39 @@ fun SoraMasteryRing(
 fun SoraBarChart(
     entries: List<Pair<String, Float>>,
     maxValue: Float = 100f,
-    barColor: Color = SoraViolet,
+    barColor: Color = SoraThemeTokens.colors.accent,
     modifier: Modifier = Modifier
 ) {
     if (entries.isEmpty()) return
+    val tokens = SoraThemeTokens.colors
     val safeMax = maxValue.coerceAtLeast(1f)
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val infoEndColor = tokens.info
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         entries.forEach { (label, value) ->
-            val ratio = (value / safeMax).coerceIn(0f, 1f)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val targetRatio = (value / safeMax).coerceIn(0f, 1f)
+            val ratio by animateFloatAsState(
+                targetValue = targetRatio,
+                animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
+                label = "bar_ratio_$label"
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = label,
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
                     Text(
                         text = "${value.toInt()}${if (maxValue == 100f) "%" else ""}",
                         style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
                         color = barColor
                     )
                 }
@@ -175,19 +209,19 @@ fun SoraBarChart(
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .height(9.dp)
+                        .clip(RoundedCornerShape(5.dp))
                 ) {
                     drawRoundRect(
                         color = track,
                         size = this.size,
-                        cornerRadius = CornerRadius(4.dp.toPx())
+                        cornerRadius = CornerRadius(5.dp.toPx())
                     )
                     if (ratio > 0f) {
                         drawRoundRect(
-                            brush = Brush.horizontalGradient(listOf(barColor, SoraSoftBlue)),
-                            size = Size(this.size.width * ratio, this.size.height),
-                            cornerRadius = CornerRadius(4.dp.toPx())
+                            brush = Brush.horizontalGradient(listOf(barColor, infoEndColor)),
+                            size = Size((this.size.width * ratio).coerceAtLeast(6.dp.toPx()), this.size.height),
+                            cornerRadius = CornerRadius(5.dp.toPx())
                         )
                     }
                 }
@@ -202,15 +236,16 @@ fun SoraStatusBadge(
     color: Color,
     icon: ImageVector? = null
 ) {
+    val isDark = SoraThemeTokens.colors.isDark
     Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = color.copy(alpha = 0.16f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.35f))
+        shape = RoundedCornerShape(10.dp),
+        color = color.copy(alpha = if (isDark) 0.16f else 0.11f),
+        border = BorderStroke(1.dp, color.copy(alpha = if (isDark) 0.36f else 0.28f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             if (icon != null) {
                 Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
@@ -218,8 +253,10 @@ fun SoraStatusBadge(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
                 color = color,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -238,13 +275,13 @@ fun SoraEmptyState(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 20.dp),
+                .padding(vertical = 22.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(56.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center
@@ -253,23 +290,28 @@ fun SoraEmptyState(
                     imageVector = icon,
                     contentDescription = title,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(28.dp)
                 )
             }
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
             if (actionLabel != null && onAction != null) {
                 Button(
                     onClick = onAction,
-                    modifier = Modifier.padding(top = 4.dp).testTag("empty_state_action")
+                    modifier = Modifier
+                        .padding(top = 6.dp)
+                        .heightIn(min = 48.dp)
+                        .testTag("empty_state_action")
                 ) {
                     Text(actionLabel)
                 }
@@ -389,12 +431,14 @@ fun UploadTextbookDialog(
                     FilterChip(
                         selected = !modePaste,
                         onClick = { modePaste = false },
-                        label = { Text(androidx.compose.ui.res.stringResource(com.example.R.string.upload_mode_file)) }
+                        label = { Text(androidx.compose.ui.res.stringResource(com.example.R.string.upload_mode_file)) },
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                     FilterChip(
                         selected = modePaste,
                         onClick = { modePaste = true },
-                        label = { Text(androidx.compose.ui.res.stringResource(com.example.R.string.upload_mode_paste)) }
+                        label = { Text(androidx.compose.ui.res.stringResource(com.example.R.string.upload_mode_paste)) },
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                 }
                 if (modePaste) {
@@ -424,7 +468,7 @@ fun UploadTextbookDialog(
                         }
                     },
                     enabled = pastedText.isNotBlank(),
-                    modifier = Modifier.testTag("upload_paste_confirm")
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("upload_paste_confirm")
                 ) {
                     Text(androidx.compose.ui.res.stringResource(com.example.R.string.upload_analyze_text))
                 }
@@ -432,7 +476,7 @@ fun UploadTextbookDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { onPickImage(title, subject, semester, folder) },
-                        modifier = Modifier.testTag("upload_pick_image")
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("upload_pick_image")
                     ) {
                         Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -440,7 +484,7 @@ fun UploadTextbookDialog(
                     }
                     Button(
                         onClick = { onPickFile(title, subject, semester, folder) },
-                        modifier = Modifier.testTag("upload_pick_file")
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("upload_pick_file")
                     ) {
                         Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -450,7 +494,7 @@ fun UploadTextbookDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
                 Text(androidx.compose.ui.res.stringResource(com.example.R.string.action_cancel))
             }
         }

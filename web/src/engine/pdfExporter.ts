@@ -405,7 +405,7 @@ export const WebExportFactory = {
               kind: 'kv',
               pairs: [
                 [ar ? 'التقدم العام' : 'Overall Progress', `${report.overallProgressPercent}%`],
-                [ar ? 'إنجاز القراءة' : 'Reading Completion', `${report.readingCompletionPercent}% (${report.totalPagesRead}/${report.totalPagesCount})`],
+                [ar ? 'موضع القراءة' : 'Reader Position', `${report.readerPositionPageSum}/${report.totalPagesCount} ${ar ? 'صفحة (موضع، وليس إنجازًا)' : 'pages (a position, not completion)'}`],
                 [ar ? 'الفصول الملخصة' : 'Chapters Synthesized', `${report.chaptersSummarizedCount}/${report.chaptersTotalCount}`],
                 [ar ? 'السلسلة الموثقة' : 'Verified Streak', report.isStreakVerifiedFromHistory ? `${report.reliableStreakDays}d` : '-']
               ]

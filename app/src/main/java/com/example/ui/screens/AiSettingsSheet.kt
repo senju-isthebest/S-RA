@@ -27,10 +27,8 @@ import com.example.data.ai.AiRoutingStrategy
 import com.example.data.ai.ConnectionTestResult
 import com.example.data.ai.EndpointValidator
 import com.example.ui.components.*
-import com.example.ui.theme.SoraSoftBlue
-import com.example.ui.theme.SoraSuccess
 import com.example.ui.theme.SoraThemeMode
-import com.example.ui.theme.SoraViolet
+import com.example.ui.theme.SoraThemeTokens
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -119,6 +117,7 @@ fun AiSettingsSheet(
                 }
             }
 
+            val tokens = SoraThemeTokens.colors
             if (lastAiResponse != null) {
                 SoraStatusBadge(
                     text = stringResource(
@@ -126,7 +125,7 @@ fun AiSettingsSheet(
                         lastAiResponse.provider.localizedLabel(),
                         lastAiResponse.modelUsed
                     ),
-                    color = SoraSoftBlue,
+                    color = tokens.info,
                     icon = Icons.Rounded.AutoAwesome
                 )
             }
@@ -167,7 +166,7 @@ fun AiSettingsSheet(
             }
 
             // Routing Strategy Card
-            SoraSurfaceCard(accentBorder = SoraViolet, modifier = Modifier.fillMaxWidth()) {
+            SoraSurfaceCard(accentBorder = tokens.accent, modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = stringResource(R.string.ai_routing_strategy),
@@ -209,12 +208,12 @@ fun AiSettingsSheet(
             }
 
             // Local Ollama Card
-            SoraSurfaceCard(accentBorder = SoraSoftBlue, modifier = Modifier.fillMaxWidth()) {
+            SoraSurfaceCard(accentBorder = tokens.info, modifier = Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = stringResource(R.string.ai_ollama_section),
                         style = MaterialTheme.typography.titleMedium,
-                        color = SoraSoftBlue
+                        color = tokens.info
                     )
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         OutlinedTextField(
@@ -285,7 +284,7 @@ fun AiSettingsSheet(
                     Text(
                         text = stringResource(R.string.ai_gemini_section),
                         style = MaterialTheme.typography.titleMedium,
-                        color = SoraViolet
+                        color = tokens.accent
                     )
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         OutlinedTextField(
@@ -356,9 +355,10 @@ fun AiSettingsSheet(
             }
 
             if (connectionTestResult != null) {
+                val successColor = tokens.success
                 Surface(
                     color = if (connectionTestResult.success) {
-                        SoraSuccess.copy(alpha = 0.14f)
+                        successColor.copy(alpha = 0.12f)
                     } else {
                         MaterialTheme.colorScheme.errorContainer
                     },
@@ -387,7 +387,7 @@ fun AiSettingsSheet(
                         Text(
                             text = resultText,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (connectionTestResult.success) SoraSuccess else MaterialTheme.colorScheme.onErrorContainer
+                            color = if (connectionTestResult.success) successColor else MaterialTheme.colorScheme.onErrorContainer
                         )
                         if (connectionTestResult.discoveredModels.isNotEmpty()) {
                             Text(

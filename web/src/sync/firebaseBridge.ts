@@ -1,9 +1,12 @@
 import type {
   AuthSession,
   Book,
+  BookPage,
   ExamRecord,
+  Flashcard,
   StudyNote,
   SyncOperation,
+  ThemeMode,
   UserSettings
 } from '../types/sora';
 
@@ -21,6 +24,7 @@ export class FirebaseSyncError extends Error {
       | 'TOKEN_EXPIRED'
       | 'REAUTH_REQUIRED'
       | 'HTTP_ERROR'
+      | 'PAGE_SOURCE_UNAVAILABLE'
       | 'PARTIAL_DELETE_FAILED',
     message: string
   ) {
@@ -423,6 +427,21 @@ export async function ensureUserProfile(
 }
 
 /**
+ * Supplies book pages at push time. Queued `SYNC_BOOK_PAGES` operations carry only a page
+ * range (`pageStart`/`pageEnd`, zero-based, end-exclusive) so that book text never has to
+ * live inside the size-limited localStorage queue. Return `undefined` when the book no
+ * longer exists locally.
+ */
+export type BookPageProvider = (bookId: string, start: number, end: number) => BookPage[] | undefined;
+
+const FLASHCARD_RATINGS: readonly NonNullable<Flashcard['lastRating']>[] = ['EASY', 'MEDIUM', 'GOOD', 'HARD', 'UNSEEN'];
+
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+}
+
+/**
  * Dispatches a queued SyncOperation to Firestore REST API conforming strictly to firestore.rules.
  * Never returns silently when unconfigured or unauthenticated.
  */
@@ -430,7 +449,8 @@ export async function pushSyncOperationToFirestore(
   op: SyncOperation,
   session: AuthSession | null,
   cfg: FirebaseWebEnv,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  pageProvider?: BookPageProvider
 ): Promise<void> {
   assertConfiguredAndAuthenticated(session, cfg);
   const uid = encodeURIComponent(session.uid);
@@ -477,9 +497,19 @@ export async function pushSyncOperationToFirestore(
     }
 
     case 'SYNC_BOOK_PAGES': {
-      const pages = Array.isArray(payload.pages)
-        ? (payload.pages as Array<{ pageNumber: number; text: string }>)
-        : [];
+      let pages: Array<{ pageNumber: number; text: string }>;
+      if (Array.isArray(payload.pages)) {
+        // Legacy operations queued before ranges existed still carry their pages inline.
+        pages = payload.pages as Array<{ pageNumber: number; text: string }>;
+      } else {
+        const start = clampInt(payload.pageStart, 0, 5000, 0);
+        const end = clampInt(payload.pageEnd, start, 5000, start);
+        if (end > start && !pageProvider) {
+          // Fail (and retry / dead-letter) instead of silently dropping the book text.
+          throw new FirebaseSyncError('PAGE_SOURCE_UNAVAILABLE', 'Book pages could not be read for cloud sync.');
+        }
+        pages = pageProvider?.(op.entityId, start, end) ?? [];
+      }
       for (const p of pages) {
         const pNum = Math.max(1, Math.min(5000, Math.floor(Number(p.pageNumber) || 1)));
         await commitUpsertWithServerTimestamps(
@@ -498,6 +528,30 @@ export async function pushSyncOperationToFirestore(
           fetchImpl
         );
       }
+      break;
+    }
+
+    case 'UPSERT_FLASHCARD': {
+      const rating = FLASHCARD_RATINGS.find((candidate) => candidate === payload.lastRating) ?? 'UNSEEN';
+      await commitUpsertWithServerTimestamps(
+        cfg,
+        session.idToken,
+        `users/${uid}/flashcards/${entityId}`,
+        {
+          bookId: String(payload.bookId ?? 'general').slice(0, 128),
+          chapterNumber: clampInt(payload.chapterNumber, 0, 500, 1),
+          front: String(payload.front ?? '').slice(0, 1500),
+          back: String(payload.back ?? '').slice(0, 2500),
+          easeFactor: Math.max(1.3, Math.min(5, Number(payload.easeFactor ?? 2.5) || 2.5)),
+          intervalDays: clampInt(payload.intervalDays, 0, 3650, 1),
+          repetitions: clampInt(payload.repetitions, 0, 1000, 0),
+          nextReviewAtMillis: clampInt(payload.nextReviewAtMillis, 0, Number.MAX_SAFE_INTEGER, Date.now()),
+          lastRating: rating,
+          lastReviewedAtMillis: clampInt(payload.lastReviewedAtMillis, 0, Number.MAX_SAFE_INTEGER, 0)
+        },
+        true,
+        fetchImpl
+      );
       break;
     }
 
@@ -613,6 +667,7 @@ export interface PulledCloudWorkspace {
   books: Book[];
   notes: StudyNote[];
   exams: ExamRecord[];
+  flashcards: Flashcard[];
   preferences?: Partial<UserSettings> & { clientUpdatedAtMillis?: number };
 }
 
@@ -624,10 +679,11 @@ export async function pullWorkspaceFromFirestore(
   assertConfiguredAndAuthenticated(session, cfg);
   const uid = encodeURIComponent(session.uid);
 
-  const [bookDocs, noteDocs, examDocs, prefDocs] = await Promise.all([
+  const [bookDocs, noteDocs, examDocs, flashcardDocs, prefDocs] = await Promise.all([
     listCollectionDocs(cfg, session.idToken, `users/${uid}/books`, fetchImpl),
     listCollectionDocs(cfg, session.idToken, `users/${uid}/notes`, fetchImpl),
     listCollectionDocs(cfg, session.idToken, `users/${uid}/exams`, fetchImpl),
+    listCollectionDocs(cfg, session.idToken, `users/${uid}/flashcards`, fetchImpl),
     listCollectionDocs(cfg, session.idToken, `users/${uid}/preferences`, fetchImpl)
   ]);
 
@@ -722,10 +778,33 @@ export async function pullWorkspaceFromFirestore(
     };
   });
 
+  const flashcards: Flashcard[] = flashcardDocs.map((fd) => {
+    const f = fd.fields;
+    const rating = FLASHCARD_RATINGS.find((candidate) => candidate === f.lastRating);
+    const reviewedAt = Number(f.lastReviewedAtMillis ?? 0) || 0;
+    return {
+      id: fd.id,
+      bookId: String(f.bookId ?? 'general'),
+      chapterNumber: Math.max(0, Number(f.chapterNumber ?? 1) || 0),
+      front: String(f.front ?? ''),
+      back: String(f.back ?? ''),
+      easeFactor: Math.max(1.3, Number(f.easeFactor ?? 2.5) || 2.5),
+      intervalDays: Math.max(0, Number(f.intervalDays ?? 1) || 0),
+      repetitions: Math.max(0, Number(f.repetitions ?? 0) || 0),
+      nextReviewAtMillis: Number(f.nextReviewAtMillis ?? Date.now()) || Date.now(),
+      ...(rating && rating !== 'UNSEEN' ? { lastRating: rating } : {}),
+      ...(reviewedAt > 0 ? { lastReviewedAtMillis: reviewedAt } : {})
+    };
+  });
+
   const appPref = prefDocs.find((p) => p.id === 'app')?.fields;
+  const remoteTheme: ThemeMode | undefined =
+    appPref?.themeMode === 'LIGHT' ? 'LIGHT' : appPref?.themeMode === 'DARK' ? 'DARK' : undefined;
   const preferences = appPref
     ? {
         language: (appPref.languageCode === 'ar' ? 'ar' : 'en') as 'en' | 'ar',
+        // Only report a theme the cloud actually stored; otherwise the local choice is kept.
+        ...(remoteTheme ? { themeMode: remoteTheme } : {}),
         clientUpdatedAtMillis: Number(appPref.clientUpdatedAtMillis ?? 0),
         aiConfig: {
           strategy: (String(appPref.aiStrategy ?? 'AUTO') as UserSettings['aiConfig']['strategy']),
@@ -739,7 +818,7 @@ export async function pullWorkspaceFromFirestore(
       }
     : undefined;
 
-  return { books, notes, exams, preferences };
+  return { books, notes, exams, flashcards, preferences };
 }
 
 export async function deleteAllCloudUserData(

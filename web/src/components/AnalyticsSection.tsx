@@ -1,10 +1,16 @@
 import React, { useState } from 'react';
 import type { StudyAnalyticsReport } from '../engine/analyticsEngine';
+import type { AdaptiveAction, AdaptiveLearningPlan } from '../engine/adaptiveLearning';
+import type { KnowledgeGapRadar as KnowledgeGapRadarData } from '../engine/knowledgeGapRadar';
+import { AdaptiveCoach } from './AdaptiveCoach';
+import { KnowledgeGapRadar } from './KnowledgeGapRadar';
 import { t } from '../i18n/translations';
 import type { AppLanguage, Book, PlannerTask } from '../types/sora';
 
 interface AnalyticsSectionProps {
   report: StudyAnalyticsReport;
+  adaptivePlan: AdaptiveLearningPlan;
+  gapRadar: KnowledgeGapRadarData;
   books: Book[];
   tasks: PlannerTask[];
   lang: AppLanguage;
@@ -12,17 +18,31 @@ interface AnalyticsSectionProps {
   onToggleTask: (taskId: string) => void;
   onOpenExportModal: () => void;
   onOpenAiAssistant: () => void;
+  onOpenFlashcards: () => void;
+  onPracticeWeakTopic: (topic: StudyAnalyticsReport['weakTopics'][number]) => void;
+  onPracticeAdaptiveTopic: (action: AdaptiveAction) => void;
+  onOpenSource: (bookId: string, pageNumber: number) => void;
+  onAskTutor: (prompt: string) => void;
+  onResearchGap?: (gap: KnowledgeGapRadarData['gaps'][number]) => void;
 }
 
 export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
   report,
+  adaptivePlan,
+  gapRadar,
   books,
   tasks,
   lang,
   onLogFocusSession,
   onToggleTask,
   onOpenExportModal,
-  onOpenAiAssistant
+  onOpenAiAssistant,
+  onOpenFlashcards,
+  onPracticeWeakTopic,
+  onPracticeAdaptiveTopic,
+  onOpenSource,
+  onAskTutor,
+  onResearchGap
 }) => {
   const [rangeMode, setRangeMode] = useState<'7D' | '4W'>('7D');
   const [selectedDayIdx, setSelectedDayIdx] = useState<number | null>(null);
@@ -84,9 +104,9 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
             <strong>{report.overallProgressPercent}%</strong>
           </div>
           <div className="kpi-box">
-            <span className="muted">{ar ? 'إنجاز القراءة' : 'Reading Pages'}</span>
+            <span className="muted">{ar ? 'موضع القراءة المحفوظ' : 'Saved Reader Position'}</span>
             <strong>
-              {report.totalPagesRead}/{report.totalPagesCount} ({report.readingCompletionPercent}%)
+              {report.readerPositionPageSum}/{report.totalPagesCount}
             </strong>
           </div>
           <div className="kpi-box">
@@ -107,6 +127,25 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
           </div>
         </div>
       </div>
+
+      <AdaptiveCoach
+        plan={adaptivePlan}
+        lang={lang}
+        onPracticeTopic={onPracticeAdaptiveTopic}
+        onReviewFlashcards={onOpenFlashcards}
+        onOpenSource={onOpenSource}
+        onAskTutor={onAskTutor}
+      />
+
+      <KnowledgeGapRadar
+        radar={gapRadar}
+        lang={lang}
+        onPracticeAction={onPracticeAdaptiveTopic}
+        onReviewFlashcards={onOpenFlashcards}
+        onOpenSource={onOpenSource}
+        onAskTutor={onAskTutor}
+        onResearchGap={onResearchGap}
+      />
 
       <section className="grid-2">
         <div className="card">
@@ -158,9 +197,9 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
                         width={Math.max(12, barW * 0.64)}
                         height={h}
                         rx={5}
-                        fill={selectedDayIdx === idx ? '#2dd4bf' : '#7c6cff'}
+                        fill={selectedDayIdx === idx ? 'var(--success)' : 'var(--primary)'}
                       />
-                      <text x={x + barW * 0.32} y={136} fontSize="10" fill="#9aa5ce" textAnchor="middle">
+                      <text x={x + barW * 0.32} y={136} fontSize="10" fill="var(--muted)" textAnchor="middle">
                         {label.slice(0, 7)}
                       </text>
                     </g>
@@ -172,14 +211,16 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
                   {rangeMode === '7D' && dailyBars[selectedDayIdx] ? (
                     <span>
                       <strong>{dailyBars[selectedDayIdx].dateKey}</strong> — {dailyBars[selectedDayIdx].studyMinutes}m •{' '}
-                      {dailyBars[selectedDayIdx].totalEvents} {ar ? 'أحداث' : 'events'}
+                      {dailyBars[selectedDayIdx].totalEvents} {ar ? 'أحداث' : 'events'} •{' '}
+                      {dailyBars[selectedDayIdx].questionsPracticed} {ar ? 'أسئلة تمت ممارستها' : 'questions practiced'}
                     </span>
                   ) : (
                     weeklyBars[selectedDayIdx] && (
                       <span>
                         <strong>{weeklyBars[selectedDayIdx].weekLabel}</strong> ({weeklyBars[selectedDayIdx].startDateKey} –{' '}
                         {weeklyBars[selectedDayIdx].endDateKey}) — {weeklyBars[selectedDayIdx].studyMinutes}m •{' '}
-                        {weeklyBars[selectedDayIdx].totalEvents} {ar ? 'أحداث' : 'events'}
+                        {weeklyBars[selectedDayIdx].totalEvents} {ar ? 'أحداث' : 'events'} •{' '}
+                        {weeklyBars[selectedDayIdx].questionsPracticed} {ar ? 'أسئلة تمت ممارستها' : 'questions practiced'}
                       </span>
                     )
                   )}
@@ -196,12 +237,12 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
           ) : (
             <>
               <svg viewBox="0 0 360 150" className="chart-svg" role="img" aria-label={t(lang, 'analyticsExamChart')}>
-                <line x1="25" y1="20" x2="340" y2="20" stroke="rgba(255,255,255,0.08)" strokeDasharray="3 3" />
-                <line x1="25" y1="70" x2="340" y2="70" stroke="rgba(255,255,255,0.08)" strokeDasharray="3 3" />
-                <line x1="25" y1="120" x2="340" y2="120" stroke="rgba(255,255,255,0.12)" />
+                <line x1="25" y1="20" x2="340" y2="20" stroke="var(--border)" strokeDasharray="3 3" />
+                <line x1="25" y1="70" x2="340" y2="70" stroke="var(--border)" strokeDasharray="3 3" />
+                <line x1="25" y1="120" x2="340" y2="120" stroke="var(--border)" />
                 <polyline
                   fill="none"
-                  stroke="#2dd4bf"
+                  stroke="var(--success)"
                   strokeWidth="2.5"
                   points={report.examHistory
                     .map((pt, i) => {
@@ -220,9 +261,9 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
                       cx={x}
                       cy={y}
                       r={selectedExamIdx === i ? 6 : 4.5}
-                      fill={selectedExamIdx === i ? '#fbbf24' : '#7c6cff'}
-                      stroke="#ffffff"
-                      strokeWidth="1.2"
+                      fill={selectedExamIdx === i ? 'var(--warning)' : 'var(--primary)'}
+                      stroke="var(--surface)"
+                      strokeWidth="1.5"
                       style={{ cursor: 'pointer' }}
                       onClick={() => setSelectedExamIdx(i)}
                     />
@@ -276,6 +317,19 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
           {report.recommendations.map((rec, i) => (
             <div key={i} className="passage-card">
               {recText(rec.code, rec.primaryArg ?? '', rec.secondaryCount ?? 0)}
+              {rec.code === 'DUE_FLASHCARDS' && (
+                <button type="button" className="btn secondary" onClick={onOpenFlashcards}>
+                  {ar ? 'ابدأ المراجعة' : 'Review due cards'}
+                </button>
+              )}
+              {rec.code === 'REVIEW_WEAK_TOPICS' && (() => {
+                const topic = report.weakTopics.find((item) => item.topic === rec.primaryArg);
+                return topic ? (
+                  <button type="button" className="btn secondary" onClick={() => onPracticeWeakTopic(topic)}>
+                    {ar ? 'ابدأ تدريباً موجّهاً' : 'Start targeted practice'}
+                  </button>
+                ) : null;
+              })()}
             </div>
           ))}
         </div>
@@ -284,8 +338,9 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
           <h3>{t(lang, 'logFocusTitle')}</h3>
           <div className="grid-2">
             <div>
-              <label>{t(lang, 'logFocusMinutes')}</label>
+              <label htmlFor="focus-minutes">{t(lang, 'logFocusMinutes')}</label>
               <input
+                id="focus-minutes"
                 type="number"
                 min={5}
                 max={300}
@@ -294,8 +349,8 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
               />
             </div>
             <div>
-              <label>{t(lang, 'uploadBookTitle')}</label>
-              <select value={focusBookId} onChange={(e) => setFocusBookId(e.target.value)}>
+              <label htmlFor="focus-book">{t(lang, 'uploadBookTitle')}</label>
+              <select id="focus-book" value={focusBookId} onChange={(e) => setFocusBookId(e.target.value)}>
                 <option value="">{ar ? 'دراسة عامة' : 'General Study'}</option>
                 {books.map((b) => (
                   <option key={b.id} value={b.id}>
@@ -306,6 +361,7 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
             </div>
           </div>
           <input
+            aria-label={t(lang, 'logFocusGoal')}
             value={focusGoal}
             onChange={(e) => setFocusGoal(e.target.value)}
             placeholder={t(lang, 'logFocusGoal')}
@@ -378,11 +434,10 @@ export const AnalyticsSection: React.FC<AnalyticsSectionProps> = ({
                 <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
                   <strong>{sp.subjectName}</strong>
                   <span className="badge ok">
-                    {sp.readingProgressPercent}% • {sp.focusMinutes}m
+                    {ar
+                      ? `موضع القراءة ${sp.readerPositionPageSum}/${sp.totalPagesCount} صفحة • ${sp.focusMinutes} د`
+                      : `Reader position ${sp.readerPositionPageSum}/${sp.totalPagesCount} pages • ${sp.focusMinutes}m`}
                   </span>
-                </div>
-                <div className="progress-track">
-                  <div className="progress-fill" style={{ width: `${sp.readingProgressPercent}%` }} />
                 </div>
               </div>
             ))

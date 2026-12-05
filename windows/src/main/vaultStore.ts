@@ -20,9 +20,10 @@ export function assertSafeChildPath(baseDir: string, relativeTarget: string): st
   return resolvedTarget;
 }
 
-function normalizeScopeUid(uid?: string): string {
-  const clean = (uid ?? '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
-  return clean || 'guest';
+export function normalizeScopeUid(uid?: string): string {
+  const raw = (uid ?? '').trim();
+  if (!raw || raw === 'guest') return 'guest';
+  return raw.replace(/[^a-zA-Z0-9_-]/g, (ch) => `~${(ch.codePointAt(0) ?? 0).toString(16)}`);
 }
 
 function atomicWriteFile(targetPath: string, data: string, mode?: number): void {
@@ -34,6 +35,7 @@ function atomicWriteFile(targetPath: string, data: string, mode?: number): void 
 export function defaultDesktopWorkspace(): DesktopWorkspaceState {
   return {
     language: 'en',
+    theme: 'dark',
     localOnlyPrivacyMode: false,
     aiConfig: {
       strategy: 'AUTO',
@@ -46,7 +48,10 @@ export function defaultDesktopWorkspace(): DesktopWorkspaceState {
     books: [],
     questions: [],
     flashcards: [],
-    notes: []
+    notes: [],
+    exams: [],
+    focusSessions: [],
+    tasks: []
   };
 }
 
@@ -327,6 +332,7 @@ export class DesktopVaultStore {
       {
         exportedAtMillis: Date.now(),
         language: ws.language,
+        theme: ws.theme ?? 'dark',
         localOnlyPrivacyMode: ws.localOnlyPrivacyMode,
         books: ws.books.map((b) => ({
           id: b.id,
@@ -339,6 +345,9 @@ export class DesktopVaultStore {
         })),
         notes: ws.notes,
         flashcards: ws.flashcards,
+        exams: ws.exams ?? [],
+        focusSessions: ws.focusSessions ?? [],
+        tasks: ws.tasks ?? [],
         questionsCount: ws.questions.length
       },
       null,

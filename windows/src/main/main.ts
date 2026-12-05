@@ -2,9 +2,12 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, safeStorage } from 'electron';
 import { routeAiRequest, testOllamaConnection } from '../shared/aiRouter.js';
+import { computeDesktopAnalytics } from '../shared/analyticsEngine.js';
 import { buildDesktopBook, retrievePassages } from '../shared/bookRetriever.js';
 import { ConflictResolver, processSyncQueue } from '../shared/conflictResolver.js';
 import { evaluateAnswerOffline } from '../shared/examEngine.js';
+import { DesktopExportFactory, renderDesktopPrintableHtml, type DesktopExportDocumentRequest } from '../shared/pdfExporter.js';
+import { runDesktopStudyAssistant } from '../shared/studyAssistant.js';
 import {
   FirebaseDesktopClient,
   isFirebaseDesktopConfigured,
@@ -15,9 +18,11 @@ import {
   validateAuthCredentials,
   validateEntityId,
   validateEvaluateAnswerArgs,
+  validateExportPdfSpec,
   validateNoteInput,
   validateSecretKeyName,
   validateSecretValue,
+  validateStudyAssistantInput,
   validateWorkspaceStateInput
 } from './ipcValidators.js';
 import { extractPdfFromFile } from './pdfExtractor.js';
@@ -60,6 +65,20 @@ function registerIpcHandlers(): void {
     return vault.loadWorkspace(uid);
   });
 
+  ipcMain.handle('sora:getAnalytics', () => {
+    const uid = vault.loadAuthSession()?.uid;
+    const ws = vault.loadWorkspace(uid);
+    return computeDesktopAnalytics({
+      books: ws.books,
+      questions: ws.questions,
+      flashcards: ws.flashcards,
+      exams: ws.exams ?? [],
+      notes: ws.notes,
+      focusSessions: ws.focusSessions ?? [],
+      tasks: ws.tasks ?? []
+    });
+  });
+
   ipcMain.handle('sora:saveState', (_evt, nextState: unknown) => {
     const validated = validateWorkspaceStateInput(nextState);
     const uid = vault.loadAuthSession()?.uid;
@@ -70,8 +89,10 @@ function registerIpcHandlers(): void {
         opType: 'SYNC_PREFS',
         entityId: 'app',
         payloadJson: JSON.stringify({
+          themeMode: validated.theme === 'light' ? 'LIGHT' : 'DARK',
           languageCode: validated.language,
           aiStrategy: validated.aiConfig.strategy,
+          aiFallbackEnabled: validated.aiConfig.fallbackEnabled,
           ollamaModel: validated.aiConfig.ollamaModel,
           geminiModel: validated.aiConfig.geminiModel,
           aiTimeoutMs: validated.aiConfig.timeoutMs,
@@ -164,6 +185,7 @@ function registerIpcHandlers(): void {
     ws.questions = ws.questions.filter((q) => q.bookId !== bookId);
     ws.flashcards = ws.flashcards.filter((c) => c.bookId !== bookId);
     ws.notes = ws.notes.filter((n) => n.bookId !== bookId);
+    ws.exams = (ws.exams ?? []).filter((e) => e.bookId !== bookId);
     vault.saveWorkspace(ws, uid);
     vault.enqueueOperation(
       {
@@ -283,6 +305,170 @@ function registerIpcHandlers(): void {
     ws.books[idx] = { ...book, chapters: updatedChapters, lastUpdatedMillis: Date.now() };
     vault.saveWorkspace(ws, uid);
     return ws.books[idx];
+  });
+
+  ipcMain.handle('sora:runStudyAssistant', async (_evt, rawRequest: unknown) => {
+    const reqSpec = validateStudyAssistantInput(rawRequest);
+    const uid = vault.loadAuthSession()?.uid;
+    const ws = vault.loadWorkspace(uid);
+    const book = reqSpec.bookId ? ws.books.find((b) => b.id === reqSpec.bookId) : ws.books[0];
+    const analytics = computeDesktopAnalytics({
+      books: ws.books,
+      questions: ws.questions,
+      flashcards: ws.flashcards,
+      exams: ws.exams ?? [],
+      notes: ws.notes,
+      focusSessions: ws.focusSessions ?? [],
+      tasks: ws.tasks ?? []
+    });
+    const geminiKey = vault.getSecret('gemini_api_key');
+    return runDesktopStudyAssistant(
+      {
+        action: reqSpec.action,
+        book,
+        chapterNumber: reqSpec.chapterNumber,
+        pageNumber: reqSpec.pageNumber,
+        userPrompt: reqSpec.userPrompt,
+        secondConcept: reqSpec.secondConcept,
+        summaryLevel: reqSpec.summaryLevel,
+        difficulty: reqSpec.difficulty,
+        questionCount: reqSpec.questionCount,
+        tutorApproach: reqSpec.tutorApproach,
+        tutorHistory: reqSpec.tutorHistory,
+        analytics,
+        questions: ws.questions
+      },
+      ws.language,
+      ws.aiConfig,
+      geminiKey,
+      ws.localOnlyPrivacyMode
+    );
+  });
+
+  ipcMain.handle('sora:exportPdf', async (_evt, rawSpec: unknown) => {
+    const spec = validateExportPdfSpec(rawSpec);
+    const uid = vault.loadAuthSession()?.uid;
+    const ws = vault.loadWorkspace(uid);
+    const book = spec.bookId ? ws.books.find((b) => b.id === spec.bookId) : ws.books[0];
+    const secrets = [
+      vault.getSecret('gemini_api_key'),
+      vault.getSecret('firebase_id_token'),
+      vault.getSecret('firebase_refresh_token')
+    ].filter(Boolean);
+    const report = computeDesktopAnalytics({
+      books: ws.books,
+      questions: ws.questions,
+      flashcards: ws.flashcards,
+      exams: ws.exams ?? [],
+      notes: ws.notes,
+      focusSessions: ws.focusSessions ?? [],
+      tasks: ws.tasks ?? []
+    });
+    const studentName = spec.studentName || vault.loadAuthSession()?.displayName || (ws.language === 'ar' ? 'طالب سُورا' : 'SŌRA Student');
+
+    let docReq: DesktopExportDocumentRequest;
+    switch (spec.docType) {
+      case 'STUDY_NOTES': {
+        const notes = book ? ws.notes.filter((n) => n.bookId === book.id) : ws.notes;
+        docReq = DesktopExportFactory.forStudyNotes(notes, book?.title ?? 'Workspace', studentName, ws.language, secrets);
+        break;
+      }
+      case 'TEXTBOOK_SUMMARY': {
+        if (!book) throw new Error('Select a textbook first.');
+        docReq = DesktopExportFactory.forTextbookSummary(book, studentName, ws.language, secrets);
+        break;
+      }
+      case 'CHAPTER_SUMMARY': {
+        if (!book) throw new Error('Select a textbook first.');
+        const ch = book.chapters.find((c) => c.chapterNumber === (spec.chapterNumber ?? 1)) ?? book.chapters[0];
+        if (!ch) throw new Error('No chapters found in textbook.');
+        const pagesText = book.pages.filter((p) => p.pageNumber >= ch.startPage && p.pageNumber <= ch.endPage).map((p) => p.text).join('\n\n');
+        docReq = DesktopExportFactory.forChapterSummary(book.title, ch, pagesText, studentName, ws.language, secrets);
+        break;
+      }
+      case 'GENERATED_EXAM': {
+        const qs = book ? ws.questions.filter((q) => q.bookId === book.id) : ws.questions;
+        docReq = DesktopExportFactory.forGeneratedExam(book?.title ?? 'Practice Exam', qs, studentName, ws.language, secrets);
+        break;
+      }
+      case 'EXAM_ANSWER_KEY': {
+        const exam = spec.examId ? (ws.exams ?? []).find((e) => e.id === spec.examId) : (ws.exams ?? [])[0];
+        const qs = exam
+          ? ws.questions.filter((q) => exam.questionIds.includes(q.id))
+          : book
+            ? ws.questions.filter((q) => q.bookId === book.id)
+            : ws.questions;
+        docReq = DesktopExportFactory.forExamAnswerKey(exam?.title ?? book?.title ?? 'Answer Key', qs, exam, studentName, ws.language, secrets);
+        break;
+      }
+      case 'FLASHCARDS': {
+        const cards = book ? ws.flashcards.filter((c) => c.bookId === book.id) : ws.flashcards;
+        docReq = DesktopExportFactory.forFlashcards(book?.title ?? 'All Decks', cards, studentName, ws.language, secrets);
+        break;
+      }
+      case 'STUDY_PROGRESS_REPORT':
+        docReq = DesktopExportFactory.forStudyProgressReport(report, ws.books, studentName, ws.language, secrets);
+        break;
+      case 'LEARNING_ANALYTICS':
+        docReq = DesktopExportFactory.forLearningAnalytics(report, studentName, ws.language, secrets);
+        break;
+      case 'REVISION_PLAN':
+        docReq = DesktopExportFactory.forRevisionPlan(
+          {
+            summary: report.recommendations[0]?.primaryArg
+              ? `Focus revision on ${report.recommendations[0].primaryArg}.`
+              : 'Balanced revision across weak topics and due flashcards.',
+            focusAreas: report.weakTopics.map((w) => w.topic),
+            steps: report.weakTopics.slice(0, 4).map((w, i) => ({
+              dayLabel: `Day ${i + 1}`,
+              topic: w.topic,
+              chapterNumber: w.chapterNumber,
+              taskType: 'REVISION',
+              durationMinutes: 30,
+              priority: w.unresolvedMistakes > 0 ? 'HIGH' : 'MEDIUM',
+              goal: `Target accuracy improvement from ${w.accuracyPercent}% (${w.unresolvedMistakes} unresolved).`
+            })),
+            studyCoachTip: 'Test active recall before checking solutions.'
+          },
+          book?.title ?? 'Workspace',
+          studentName,
+          ws.language,
+          secrets
+        );
+        break;
+    }
+
+    const html = renderDesktopPrintableHtml(docReq);
+    const saved = await dialog.showSaveDialog({
+      defaultPath: `sora_${spec.docType.toLowerCase()}.pdf`,
+      filters: [{ name: 'PDF Document', extensions: ['pdf'] }]
+    });
+    if (saved.canceled || !saved.filePath) return null;
+
+    const printWin = new BrowserWindow({
+      show: false,
+      width: 900,
+      height: 1200,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webSecurity: true,
+        javascript: false
+      }
+    });
+    try {
+      printWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      printWin.webContents.on('will-navigate', (e, url) => {
+        if (!url.startsWith('data:text/html')) e.preventDefault();
+      });
+      await printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+      const pdfBuf = await printWin.webContents.printToPDF({ printBackground: true, pageSize: 'A4' });
+      fs.writeFileSync(saved.filePath, pdfBuf);
+      return saved.filePath;
+    } finally {
+      if (!printWin.isDestroyed()) printWin.destroy();
+    }
   });
 
   ipcMain.handle('sora:testOllama', async () => {
@@ -451,6 +637,7 @@ function registerIpcHandlers(): void {
       mergedWs.notes = Array.from(nMap.values());
       if (pulled.preferences && pulled.preferences.clientUpdatedAtMillis > (mergedWs.settingsUpdatedAtMillis ?? 0)) {
         mergedWs.language = pulled.preferences.language;
+        mergedWs.theme = pulled.preferences.theme;
         mergedWs.settingsUpdatedAtMillis = pulled.preferences.clientUpdatedAtMillis;
         mergedWs.aiConfig = {
           ...mergedWs.aiConfig,

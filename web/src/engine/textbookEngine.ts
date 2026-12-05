@@ -4,6 +4,7 @@ import type {
   BookPage,
   Chapter,
   Flashcard,
+  QuestionAttempt,
   QuestionItem,
   QuestionType,
   RetrievedPassage
@@ -174,9 +175,11 @@ export function retrievePassages(
   const scored: RetrievedPassage[] = [];
   for (const chunk of chunks) {
     let score = 0;
+    let matchedTerms = 0;
     for (const term of qUnique) {
       const f = chunk.tf.get(term) ?? 0;
       if (f === 0) continue;
+      matchedTerms++;
       const df = chunks.filter((c) => c.tf.has(term)).length;
       const idf = Math.log(1 + (chunks.length - df + 0.5) / (df + 0.5));
       const num = f * (k1 + 1);
@@ -191,7 +194,10 @@ export function retrievePassages(
         chapterNumber: chunk.chapterNumber,
         pageNumber: chunk.pageNumber,
         score,
-        excerpt: chunk.excerpt
+        excerpt: chunk.excerpt,
+        // Plain BM25 performs no query expansion; only the semantic retriever adds expanded terms.
+        expandedTerms: [],
+        queryCoveragePercent: Math.min(100, Math.round((matchedTerms / qUnique.length) * 100))
       });
     }
   }
@@ -469,4 +475,75 @@ export function nextSm2Schedule(card: Flashcard, rating: 'HARD' | 'MEDIUM' | 'EA
     repetitions: reps,
     nextReviewAtMillis: nowMillis + intervalDays * 86_400_000
   };
+}
+
+export interface FlashcardReviewOptions {
+  /** Restrict to one book. Omit (or pass an empty id) for every book. */
+  bookId?: string;
+  /** Only cards whose next review time has arrived. */
+  dueOnly?: boolean;
+  nowMillis?: number;
+}
+
+/**
+ * Selects flashcards for the review screen.
+ *
+ * - Default: every card of the book in its stored order. The order is deliberately
+ *   stable so that rating a card never reshuffles the list the learner is paging through.
+ * - `dueOnly`: only cards that are due, most overdue first (ties broken by id so the
+ *   queue is deterministic). Rating a card schedules it into the future, so the next
+ *   overdue card naturally becomes the head of the queue.
+ */
+export function getFlashcardsForReview(cards: Flashcard[], options: FlashcardReviewOptions = {}): Flashcard[] {
+  const nowMillis = options.nowMillis ?? Date.now();
+  const scoped = options.bookId ? cards.filter((card) => card.bookId === options.bookId) : cards.slice();
+  if (!options.dueOnly) return scoped;
+  return scoped
+    .filter((card) => card.nextReviewAtMillis <= nowMillis)
+    .sort((a, b) => a.nextReviewAtMillis - b.nextReviewAtMillis || a.id.localeCompare(b.id));
+}
+
+/** Newest-first attempt history is bounded; adaptive analytics treat it as bounded evidence. */
+export const MAX_QUESTION_ATTEMPT_HISTORY = 20;
+
+/**
+ * Records one graded attempt on a saved question.
+ *
+ * Updates the bounded counters, prepends a dated entry to the newest-first attempt
+ * history, and maintains `mistakeResolved`: a wrong answer (re)opens the mistake and
+ * a correct answer closes it once the question has ever been answered wrongly.
+ * The input question is never mutated.
+ */
+export function recordQuestionOutcome(question: QuestionItem, correct: boolean, nowMillis = Date.now()): QuestionItem {
+  const atMillis = Number.isFinite(nowMillis) && nowMillis > 0 ? Math.floor(nowMillis) : Date.now();
+  const incorrectCount = Math.max(0, question.incorrectCount ?? 0) + (correct ? 0 : 1);
+  const priorHistory: QuestionAttempt[] = Array.isArray(question.attemptHistory)
+    ? question.attemptHistory.filter(
+        (entry) => typeof entry?.atMillis === 'number' && Number.isFinite(entry.atMillis) && typeof entry.correct === 'boolean'
+      )
+    : [];
+  return {
+    ...question,
+    attempts: Math.max(0, question.attempts ?? 0) + 1,
+    correctCount: Math.max(0, question.correctCount ?? 0) + (correct ? 1 : 0),
+    incorrectCount,
+    mistakeResolved: correct ? (incorrectCount > 0 ? true : question.mistakeResolved) : false,
+    attemptHistory: [{ atMillis, correct }, ...priorHistory].slice(0, MAX_QUESTION_ATTEMPT_HISTORY),
+    lastAttemptAtMillis: atMillis
+  };
+}
+
+/**
+ * Records an exam/practice response. A blank answer means the question was left
+ * unanswered, which is not evidence about the learner's knowledge, so the question
+ * is returned unchanged instead of being logged as a failed attempt.
+ */
+export function recordQuestionResponse(
+  question: QuestionItem,
+  answer: string,
+  correct: boolean,
+  nowMillis = Date.now()
+): QuestionItem {
+  if (answer.trim().length === 0) return question;
+  return recordQuestionOutcome(question, correct, nowMillis);
 }
