@@ -4,6 +4,8 @@ import type {
   SoraWorkspaceState,
   SyncOperation,
   SyncState,
+  ThemeMode,
+  TutorApproach,
   UserSettings
 } from '../types/sora';
 
@@ -19,6 +21,80 @@ export interface StorageBackend {
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
 }
+
+/**
+ * Async key/value backend used for the (potentially multi-megabyte) workspace.
+ * Every method rejects on real storage failure; callers depend on that to fall back.
+ */
+export interface AsyncKeyValueBackend {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string): Promise<void>;
+  remove(key: string): Promise<void>;
+}
+
+const IDB_NAME = 'sora_web_db';
+const IDB_STORE = 'workspace_v2';
+
+/** IndexedDB-backed backend, or `null` where IndexedDB is unavailable (SSR, tests, some private modes). */
+export function createIndexedDbBackend(factory: IDBFactory | undefined = globalThis.indexedDB): AsyncKeyValueBackend | null {
+  if (!factory) return null;
+  let dbPromise: Promise<IDBDatabase> | null = null;
+
+  const openDb = (): Promise<IDBDatabase> => {
+    if (!dbPromise) {
+      dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+        const request = factory.open(IDB_NAME, 1);
+        request.onupgradeneeded = () => {
+          if (!request.result.objectStoreNames.contains(IDB_STORE)) request.result.createObjectStore(IDB_STORE);
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error ?? new Error('IndexedDB open failed'));
+        request.onblocked = () => reject(new Error('IndexedDB open blocked by another tab'));
+      }).catch((error: unknown) => {
+        dbPromise = null; // allow a later retry instead of caching the failure forever
+        throw error;
+      });
+    }
+    return dbPromise;
+  };
+
+  const run = async <T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> => {
+    const db = await openDb();
+    return new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, mode);
+      const request = op(tx.objectStore(IDB_STORE));
+      // Resolve on transaction completion (not request success) so a write is durable when awaited.
+      tx.oncomplete = () => resolve(request.result);
+      tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));
+      tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+    });
+  };
+
+  return {
+    async get(key) {
+      const value = await run<unknown>('readonly', (store) => store.get(key));
+      return typeof value === 'string' ? value : null;
+    },
+    async set(key, value) {
+      await run('readwrite', (store) => store.put(value, key));
+    },
+    async remove(key) {
+      await run('readwrite', (store) => store.delete(key));
+    }
+  };
+}
+
+const THEME_MODES: readonly ThemeMode[] = ['DARK', 'LIGHT'];
+const TUTOR_APPROACHES: readonly TutorApproach[] = [
+  'SOCRATIC',
+  'STEP_BY_STEP',
+  'EXAMPLES',
+  'EXPLAIN_SIMPLY',
+  'EXAM_PREP',
+  'MISCONCEPTION_CORRECTION',
+  'COMPARE_CONCEPTS',
+  'RESEARCH_ASSISTANCE'
+];
 
 class MemoryStorage implements StorageBackend {
   private map = new Map<string, string>();
@@ -41,6 +117,8 @@ function normalizeScopeUid(uid?: string): string {
 export function defaultSettings(): UserSettings {
   return {
     language: 'en',
+    themeMode: 'DARK',
+    tutorApproach: 'SOCRATIC',
     localOnlyPrivacyMode: false,
     updatedAtMillis: 0,
     aiConfig: {
@@ -66,6 +144,61 @@ export function defaultWorkspaceState(): SoraWorkspaceState {
     tasks: [],
     settings: defaultSettings()
   };
+}
+
+function sanitizeForStorage(state: SoraWorkspaceState): SoraWorkspaceState {
+  // Runtime secrets must never reach any persistent store.
+  return {
+    ...state,
+    settings: {
+      ...state.settings,
+      aiConfig: { ...state.settings.aiConfig, geminiApiKey: '' }
+    }
+  };
+}
+
+/**
+ * Rebuilds a workspace from untrusted persisted JSON. Missing/invalid settings fall
+ * back to defaults (so saves written before `themeMode`/`tutorApproach` existed load
+ * cleanly) and the secret key is always blanked.
+ */
+function normalizeWorkspace(parsed: Partial<SoraWorkspaceState>): SoraWorkspaceState {
+  const def = defaultWorkspaceState();
+  const stored: Partial<UserSettings> = parsed.settings ?? {};
+  const loaded: SoraWorkspaceState = {
+    books: Array.isArray(parsed.books) ? parsed.books : [],
+    questions: Array.isArray(parsed.questions) ? parsed.questions : [],
+    flashcards: Array.isArray(parsed.flashcards) ? parsed.flashcards : [],
+    exams: Array.isArray(parsed.exams) ? parsed.exams : [],
+    notes: Array.isArray(parsed.notes) ? parsed.notes : [],
+    focusSessions: Array.isArray(parsed.focusSessions) ? parsed.focusSessions : [],
+    tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
+    settings: {
+      ...def.settings,
+      ...stored,
+      themeMode: THEME_MODES.includes(stored.themeMode as ThemeMode) ? (stored.themeMode as ThemeMode) : def.settings.themeMode,
+      tutorApproach: TUTOR_APPROACHES.includes(stored.tutorApproach as TutorApproach)
+        ? (stored.tutorApproach as TutorApproach)
+        : def.settings.tutorApproach,
+      aiConfig: {
+        ...def.settings.aiConfig,
+        ...(stored.aiConfig ?? {}),
+        geminiApiKey: ''
+      }
+    }
+  };
+  // Optional collections written by Studio / Classroom / Tutor must survive a reload.
+  if (Array.isArray(parsed.studyArtifacts)) loaded.studyArtifacts = parsed.studyArtifacts;
+  if (Array.isArray(parsed.classrooms)) loaded.classrooms = parsed.classrooms;
+  if (Array.isArray(parsed.tutorConversations)) loaded.tutorConversations = parsed.tutorConversations;
+  return loaded;
+}
+
+interface WriteSlot {
+  running: boolean;
+  pending: string | null;
+  waiters: Array<{ resolve: () => void; reject: (reason: unknown) => void }>;
+  idle: Promise<void> | null;
 }
 
 export const ConflictResolver = {
@@ -187,10 +320,12 @@ export class WebSessionSecretStore {
 
 export class OfflineWorkspaceStore {
   private flushLocked = false;
+  private readonly writeSlots = new Map<string, WriteSlot>();
 
   constructor(
     private readonly storage: StorageBackend = createBrowserStorage(),
-    private readonly sessionStorage: StorageBackend = createSessionStorage()
+    private readonly sessionStorage: StorageBackend = createSessionStorage(),
+    private readonly persistent: AsyncKeyValueBackend | null = createIndexedDbBackend()
   ) {}
 
   private workspaceKey(uid?: string): string {
@@ -215,27 +350,9 @@ export class OfflineWorkspaceStore {
       const raw = this.storage.getItem(this.workspaceKey(uid));
       if (!raw) return defaultWorkspaceState();
       const parsed = JSON.parse(raw) as Partial<SoraWorkspaceState>;
-      const def = defaultWorkspaceState();
       // Always strip any legacy plaintext geminiApiKey from localStorage
       const hadLegacyKey = Boolean(parsed.settings?.aiConfig?.geminiApiKey);
-      const loaded: SoraWorkspaceState = {
-        books: Array.isArray(parsed.books) ? parsed.books : [],
-        questions: Array.isArray(parsed.questions) ? parsed.questions : [],
-        flashcards: Array.isArray(parsed.flashcards) ? parsed.flashcards : [],
-        exams: Array.isArray(parsed.exams) ? parsed.exams : [],
-        notes: Array.isArray(parsed.notes) ? parsed.notes : [],
-        focusSessions: Array.isArray(parsed.focusSessions) ? parsed.focusSessions : [],
-        tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
-        settings: {
-          ...def.settings,
-          ...(parsed.settings ?? {}),
-          aiConfig: {
-            ...def.settings.aiConfig,
-            ...(parsed.settings?.aiConfig ?? {}),
-            geminiApiKey: ''
-          }
-        }
-      };
+      const loaded = normalizeWorkspace(parsed);
       if (hadLegacyKey) {
         this.saveWorkspace(loaded, uid);
       }
@@ -246,18 +363,129 @@ export class OfflineWorkspaceStore {
   }
 
   saveWorkspace(state: SoraWorkspaceState, uid?: string): void {
-    // Strip runtime secrets before persisting to localStorage
-    const sanitized: SoraWorkspaceState = {
-      ...state,
-      settings: {
-        ...state.settings,
-        aiConfig: {
-          ...state.settings.aiConfig,
-          geminiApiKey: ''
+    this.storage.setItem(this.workspaceKey(uid), JSON.stringify(sanitizeForStorage(state)));
+  }
+
+  /**
+   * Loads the workspace from IndexedDB (falling back to localStorage when IndexedDB is
+   * unavailable). A workspace that only exists in legacy localStorage is migrated: the
+   * legacy copy is removed only after the IndexedDB write has succeeded. Rejects on a
+   * real storage failure so callers can fall back to the synchronous API.
+   */
+  async loadWorkspacePersistent(uid?: string): Promise<SoraWorkspaceState> {
+    const persistent = this.persistent;
+    if (!persistent) return this.loadWorkspace(uid);
+    const key = this.workspaceKey(uid);
+
+    const raw = await persistent.get(key);
+    if (raw !== null) {
+      try {
+        return normalizeWorkspace(JSON.parse(raw) as Partial<SoraWorkspaceState>);
+      } catch {
+        // Keep the unreadable payload for diagnostics rather than overwriting it with an empty workspace.
+        await persistent.set(`${key}__corrupt_${Date.now()}`, raw);
+        await persistent.remove(key);
+        return defaultWorkspaceState();
+      }
+    }
+
+    if (this.storage.getItem(key) === null) return defaultWorkspaceState();
+    const migrated = this.loadWorkspace(uid);
+    try {
+      await persistent.set(key, JSON.stringify(sanitizeForStorage(migrated)));
+      this.storage.removeItem(key);
+    } catch {
+      // Legacy copy stays intact; the next save retries and surfaces any real failure.
+    }
+    return migrated;
+  }
+
+  /**
+   * Persists the workspace. Writes for the same key are strictly ordered and coalesced
+   * (only the newest state needs to land), and every caller's promise settles with the
+   * outcome of the write that covered its state. Rejects when storage fails.
+   */
+  saveWorkspacePersistent(state: SoraWorkspaceState, uid?: string): Promise<void> {
+    const key = this.workspaceKey(uid);
+    if (!this.persistent) {
+      try {
+        this.saveWorkspace(state, uid);
+        return Promise.resolve();
+      } catch (error) {
+        return Promise.reject(error);
+      }
+    }
+    const payload = JSON.stringify(sanitizeForStorage(state));
+    let slot = this.writeSlots.get(key);
+    if (!slot) {
+      slot = { running: false, pending: null, waiters: [], idle: null };
+      this.writeSlots.set(key, slot);
+    }
+    const activeSlot = slot;
+    return new Promise<void>((resolve, reject) => {
+      activeSlot.pending = payload;
+      activeSlot.waiters.push({ resolve, reject });
+      if (!activeSlot.running) {
+        activeSlot.running = true;
+        activeSlot.idle = this.drainWrites(key, activeSlot);
+      }
+    });
+  }
+
+  private async drainWrites(key: string, slot: WriteSlot): Promise<void> {
+    const persistent = this.persistent;
+    try {
+      while (slot.pending !== null && persistent) {
+        const payload = slot.pending;
+        const waiters = slot.waiters;
+        slot.pending = null;
+        slot.waiters = [];
+        try {
+          await persistent.set(key, payload);
+          try {
+            this.storage.removeItem(key); // migrated: drop the superseded legacy localStorage copy
+          } catch {
+            // Non-fatal: the IndexedDB copy is authoritative.
+          }
+          for (const waiter of waiters) waiter.resolve();
+        } catch (error) {
+          for (const waiter of waiters) waiter.reject(error);
         }
       }
-    };
-    this.storage.setItem(this.workspaceKey(uid), JSON.stringify(sanitized));
+    } finally {
+      // Cleared synchronously with the loop exit check so no enqueue can be stranded.
+      slot.running = false;
+      slot.idle = null;
+    }
+  }
+
+  /** Removes the persisted workspace (IndexedDB and any legacy localStorage copy). Rejects if cleanup fails. */
+  async clearWorkspacePersistent(uid?: string): Promise<void> {
+    const key = this.workspaceKey(uid);
+    const slot = this.writeSlots.get(key);
+    if (slot) {
+      // Drop queued writes (they are superseded by the clear) and wait for any in-flight one,
+      // so a late write cannot resurrect deleted data.
+      const dropped = slot.waiters;
+      slot.pending = null;
+      slot.waiters = [];
+      for (const waiter of dropped) waiter.resolve();
+      if (slot.idle) await slot.idle;
+    }
+    let failure: unknown;
+    if (this.persistent) {
+      try {
+        await this.persistent.remove(key);
+      } catch (error) {
+        failure = error;
+      }
+    }
+    try {
+      this.storage.removeItem(key);
+    } catch (error) {
+      failure ??= error;
+    }
+    if (failure) throw failure instanceof Error ? failure : new Error('Workspace cleanup failed');
   }
 
   loadAuthSession(): AuthSession | null {

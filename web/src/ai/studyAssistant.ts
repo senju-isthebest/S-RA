@@ -1,7 +1,14 @@
-import type { AiProviderConfig, AppLanguage, Book, QuestionItem } from '../types/sora';
+import type { AiProviderConfig, AppLanguage, Book, QuestionItem, TutorApproach, TutorTurn } from '../types/sora';
 import { generateWithRouter, redactSecrets } from './aiRouter';
 import { retrievePassages } from '../engine/textbookEngine';
 import type { StudyAnalyticsReport } from '../engine/analyticsEngine';
+import {
+  auditResearchCitations,
+  formatResearchEvidence,
+  retrieveResearchEvidence,
+  type CitationAudit,
+  type ResearchEvidence
+} from '../engine/researchEngine';
 
 export type SummaryDetailLevel = 'BRIEF' | 'STANDARD' | 'DEEP' | 'EXAM_REVISION';
 
@@ -15,7 +22,9 @@ export type StudyAssistantAction =
   | 'MISTAKE_ANALYSIS'
   | 'REVISION_PLAN'
   | 'TARGETED_EXAM'
-  | 'SESSION_COACHING';
+  | 'SESSION_COACHING'
+  | 'SOCRATIC_TUTOR'
+  | 'MULTI_SOURCE_RESEARCH';
 
 export interface RevisionPlanStep {
   dayLabel: string;
@@ -41,9 +50,36 @@ export interface MistakeAnalysisResult {
   actionableFixes: string[];
 }
 
+const TUTOR_APPROACH_INSTRUCTIONS: Record<TutorApproach, string> = {
+  SOCRATIC: 'Guide with questions and small hints so the student can reason toward the idea instead of being told it.',
+  STEP_BY_STEP: 'Break the idea into short numbered steps and move through them one step at a time.',
+  EXAMPLES: 'Teach through a concrete example or analogy first, then connect it back to the textbook definition.',
+  EXPLAIN_SIMPLY: 'Use plain language, short sentences and everyday wording; define any technical term the first time it appears.',
+  EXAM_PREP: 'Frame the idea around how it is tested: name the likely question forms and the points that earn marks.',
+  MISCONCEPTION_CORRECTION: 'Identify the precise misconception in the student\'s message, explain why it is tempting, and replace it with the correct idea.',
+  COMPARE_CONCEPTS: 'Compare the concepts along shared dimensions such as definition, cause, example and when each applies.',
+  RESEARCH_ASSISTANCE: 'Treat claims as research statements: point to direct source support in the book and say clearly when the book does not support a claim.'
+};
+
+/** Teaching-style instructions injected into the tutor system prompt for a given approach. */
+export function tutorApproachInstructions(approach: TutorApproach): string {
+  return TUTOR_APPROACH_INSTRUCTIONS[approach];
+}
+
+export type TutorHistoryTurn = Pick<TutorTurn, 'role' | 'text'>;
+
+const MAX_TUTOR_HISTORY_TURNS = 12;
+const MAX_TUTOR_TURN_CHARS = 600;
+
 export interface StudyAssistantRequest {
   action: StudyAssistantAction;
+  /** Primary book (kept for backward compatibility with single-book callers). */
   book?: Book;
+  /** Books in scope. Used by multi-source research; falls back to `book` when omitted. */
+  books?: Book[];
+  /** Earlier turns of the current Socratic session, oldest first. */
+  tutorHistory?: readonly TutorHistoryTurn[];
+  tutorApproach?: TutorApproach;
   chapterNumber?: number;
   pageNumber?: number;
   userPrompt?: string;
@@ -58,8 +94,11 @@ export interface StudyAssistantRequest {
 export interface StudyAssistantResponse {
   action: StudyAssistantAction;
   text: string;
-  provider: 'OLLAMA' | 'GEMINI';
+  /** `LOCAL` means no model was called (for example, research found no source passages). */
+  provider: 'OLLAMA' | 'GEMINI' | 'LOCAL';
   model: string;
+  researchEvidence?: ResearchEvidence[];
+  citationAudit?: CitationAudit;
   revisionPlan?: RevisionPlanResult;
   mistakeAnalysis?: MistakeAnalysisResult;
   generatedQuestions?: QuestionItem[];
@@ -79,7 +118,7 @@ function safeExtractJsonObject(raw: string): Record<string, unknown> | null {
   }
 }
 
-function buildGroundedBookContext(req: StudyAssistantRequest): string {
+function buildGroundedBookContext(req: StudyAssistantRequest, retrievalQuery = req.userPrompt ?? ''): string {
   const book = req.book;
   if (!book) return '';
   if (req.pageNumber && req.pageNumber >= 1) {
@@ -100,8 +139,8 @@ function buildGroundedBookContext(req: StudyAssistantRequest): string {
       5000
     );
   }
-  const hits = req.userPrompt?.trim()
-    ? retrievePassages(req.userPrompt, book.pages, book.chapters, 5, 5000)
+  const hits = retrievalQuery.trim()
+    ? retrievePassages(retrievalQuery, book.pages, book.chapters, 5, 5000)
     : [];
   if (hits.length > 0) {
     return `Book: ${book.title}\n${hits.map((h) => `[Ch.${h.chapterNumber || 1}, p.${h.pageNumber}] ${h.excerpt}`).join('\n\n')}`;
@@ -110,6 +149,13 @@ function buildGroundedBookContext(req: StudyAssistantRequest): string {
     .slice(0, 4)
     .map((p) => `[p.${p.pageNumber}] ${p.text.slice(0, 900)}`)
     .join('\n')}`.slice(0, 5000);
+}
+
+function formatTutorHistory(history: readonly TutorHistoryTurn[]): string {
+  return history
+    .slice(-MAX_TUTOR_HISTORY_TURNS)
+    .map((turn) => `${turn.role === 'tutor' ? 'Tutor' : 'Student'}: ${turn.text.trim().slice(0, MAX_TUTOR_TURN_CHARS)}`)
+    .join('\n');
 }
 
 export async function runStudyAssistant(
@@ -130,6 +176,7 @@ export async function runStudyAssistant(
 
   let systemPrompt = `You are SŌRA Academic Study Assistant. Respond clearly in ${targetLang}. Cite [p.X] when referencing book passages and never fabricate quotes.`;
   let userPrompt = '';
+  let researchEvidence: ResearchEvidence[] | undefined;
 
   switch (req.action) {
     case 'QA':
@@ -184,6 +231,42 @@ export async function runStudyAssistant(
     case 'SESSION_COACHING':
       userPrompt = `Give concise actionable study coaching for the next 30-45 minute study block.\nBook: ${req.book?.title ?? 'All Subjects'}\nWeak Topics: ${weakList || 'None flagged'}\nQuestion Accuracy: ${req.analytics?.questionAccuracyPercent ?? 0}%\nStudent Prompt: ${req.userPrompt || 'What should I study next?'}`;
       break;
+    case 'SOCRATIC_TUTOR': {
+      const history = (req.tutorHistory ?? []).filter((turn) => turn.text.trim().length > 0);
+      const latest = req.userPrompt?.trim()
+        || (history.length === 0
+          ? 'Help me understand the main idea of this material.'
+          : '(No new message. Continue from your last question.)');
+      // Short replies such as "yes" retrieve nothing useful, so retrieval also sees recent turns.
+      const retrievalQuery = [...history.slice(-4).map((turn) => turn.text), req.userPrompt ?? ''].join(' ');
+      const tutorContext = buildGroundedBookContext(req, retrievalQuery);
+      systemPrompt = `You are SŌRA Socratic Tutor. Respond in ${targetLang}. Ground every hint in the book context and cite [p.X]; never invent facts or quotes that are not in the context. Ask at most one clear question at a time. Acknowledge what is right in the student's latest message and address what is not. Do not state the full answer outright unless the student has tried again or asks for it; offer a small hint first. Keep the reply under 150 words. Teaching approach: ${tutorApproachInstructions(req.tutorApproach ?? 'SOCRATIC')}`;
+      userPrompt = `Book context:\n${tutorContext || '(no book selected)'}\n\n${history.length > 0 ? `This session so far:\n${formatTutorHistory(history)}\n\n` : 'This session so far: (just started)\n\n'}Student's latest message: ${latest}`;
+      break;
+    }
+    case 'MULTI_SOURCE_RESEARCH': {
+      const question = req.userPrompt?.trim() ?? '';
+      if (!question) throw new Error('A research question is required for multi-source research.');
+      const sources = req.books && req.books.length > 0 ? req.books : req.book ? [req.book] : [];
+      const evidence = retrieveResearchEvidence(question, sources);
+      researchEvidence = evidence;
+      if (evidence.length === 0) {
+        // Never ask a model for a "research" answer without evidence to ground it.
+        return {
+          action: req.action,
+          text: lang === 'ar'
+            ? 'لم يتم العثور على مقاطع مطابقة في المصادر المحددة، لذلك لم يُنشأ جواب. جرّب صياغة مختلفة أو أضف مصادر.'
+            : 'No matching passages were found in the selected sources, so no answer was generated. Try different wording or add sources.',
+          provider: 'LOCAL',
+          model: 'evidence-retrieval',
+          researchEvidence: evidence,
+          citationAudit: auditResearchCitations('', evidence)
+        };
+      }
+      systemPrompt = `You are SŌRA Research Assistant. Respond in ${targetLang}. Answer ONLY from the numbered source passages. Put the source id in square brackets, for example [S1], right after each claim it supports, and never cite an id that is not listed. If the sources do not answer the question, say so plainly. Use these sections: Answer; Evidence across sources; Agreements and differences; Limits or open questions.`;
+      userPrompt = `Research question: ${question}\n\nSource passages:\n${formatResearchEvidence(evidence)}`;
+      break;
+    }
   }
 
   const aiResult = await generateWithRouter(userPrompt, systemPrompt, aiConfig, fetchImpl, {
@@ -281,6 +364,17 @@ export async function runStudyAssistant(
         generatedQuestions
       };
     }
+  }
+
+  if (req.action === 'MULTI_SOURCE_RESEARCH' && researchEvidence) {
+    return {
+      action: req.action,
+      text: cleanReply,
+      provider: aiResult.provider,
+      model: aiResult.model,
+      researchEvidence,
+      citationAudit: auditResearchCitations(cleanReply, researchEvidence)
+    };
   }
 
   return {
