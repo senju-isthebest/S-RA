@@ -1,0 +1,130 @@
+{
+  "product": "SORA",
+  "channel": "stable",
+  "latestVersion": "1.0.0",
+  "releaseDate": null,
+  "releaseNotesUrl": "",
+  "artifacts": [
+    {
+      "id": "windows-exe",
+      "platform": "Windows",
+      "name": "Windows Installer (EXE)",
+      "version": "1.0.0",
+      "arch": "x64",
+      "installerType": "NSIS .exe",
+      "fileSizeBytes": 146691842,
+      "sha256": "74293477F63F9D0FD80500CC5817524C87C1ED8C63B6A23729D1EB25FE1FB96E",
+      "downloadUrl": "",
+      "releaseNotesUrl": "",
+      "availability": "unavailable",
+      "minOs": "Windows 10+ (x64)",
+      "installSteps": [
+        "Download the Windows EXE installer from the official SORA download button.",
+        "Run the installer. Windows SmartScreen may warn for unsigned builds.",
+        "Launch SORA and sign in."
+      ],
+      "note": "Rebuilt locally (unsigned NSIS EXE, x64) on 2026-12-06. Smoke-tested: unpacked app launched, silent install/uninstall succeeded. No public verified download URL configured."
+    },
+    {
+      "id": "windows-msi",
+      "platform": "Windows",
+      "name": "Windows Installer (MSI)",
+      "version": "1.0.0",
+      "arch": "x64",
+      "installerType": "MSI",
+      "fileSizeBytes": 152506368,
+      "sha256": "057728A2C1929818F08EAD3393AA40CFC76E113AB8136FB34CD25F4374A4D9B6",
+      "downloadUrl": "",
+      "releaseNotesUrl": "",
+      "availability": "unavailable",
+      "minOs": "Windows 10+ (x64)",
+      "installSteps": [
+        "Download the MSI installer from the official SORA download button.",
+        "Run the MSI and follow installer prompts.",
+        "Launch SORA and sign in."
+      ],
+      "note": "Rebuilt locally (unsigned MSI, x64) on 2026-12-06. Built successfully; MSI install/launch smoke not run (NSIS path smoke-tested). No public verified download URL configured."
+    },
+    {
+      "id": "android-apk",
+      "platform": "Android",
+      "name": "Android APK",
+      "version": "1.0.0",
+      "arch": "Android (APK)",
+      "installerType": "APK",
+      "fileSizeBytes": null,
+      "sha256": "",
+      "downloadUrl": "",
+      "releaseNotesUrl": "",
+      "availability": "unavailable",
+      "minOs": "Android 7.0+ (minSdk 24)",
+      "installSteps": [
+        "Download the APK from the official SORA download button.",
+        "Allow install from trusted source if prompted.",
+        "Open SORA and sign in."
+      ],
+      "note": "Release APK not built (no JDK/Android SDK/Gradle runtime in this environment; release keystore/signing env not configured). Direct download disabled until a verified signed APK is published."
+    },
+    {
+      "id": "macos-dmg",
+      "platform": "macOS",
+      "name": "macOS (DMG)",
+      "version": "1.0.0",
+      "arch": "Apple Silicon / Intel (when built)",
+      "installerType": "DMG",
+      "fileSizeBytes": null,
+      "sha256": "",
+      "downloadUrl": "",
+      "releaseNotesUrl": "",
+      "availability": "unsupported",
+      "minOs": "macOS (to be verified)",
+      "installSteps": [
+        "Download the DMG from the official SORA download button.",
+        "Open the DMG and install SORA.",
+        "If unsigned/unnotarized, Gatekeeper may block launch until Apple signing/notarization is configured."
+      ],
+      "note": "macOS installer is not yet published. A verified build requires macOS packaging, Apple signing, and notarization."
+    },
+    {
+      "id": "macos-zip",
+      "platform": "macOS",
+      "name": "macOS (ZIP)",
+      "version": "1.0.0",
+      "arch": "Apple Silicon / Intel (when built)",
+      "installerType": "ZIP",
+      "fileSizeBytes": null,
+      "sha256": "",
+      "downloadUrl": "",
+      "releaseNotesUrl": "",
+      "availability": "unsupported",
+      "minOs": "macOS (to be verified)",
+      "installSteps": [
+        "Download the ZIP from the official SORA download button.",
+        "Unzip and move SORA to Applications.",
+        "If unsigned/unnotarized, Gatekeeper may block launch until Apple signing/notarization is configured."
+      ],
+      "note": "macOS installer is not yet published. A verified build requires macOS packaging, Apple signing, and notarization."
+    },
+    {
+      "id": "ios-pwa",
+      "platform": "iPhone & iPad",
+      "name": "SORA Web App (PWA)",
+      "version": "1.0.0",
+      "arch": "Safari / PWA",
+      "installerType": "Safari Add to Home Screen",
+      "fileSizeBytes": null,
+      "sha256": "",
+      "downloadUrl": "",
+      "releaseNotesUrl": "",
+      "availability": "available",
+      "minOs": "iOS/iPadOS Safari (modern)",
+      "installSteps": [
+        "Open SORA in Safari on iPhone/iPad.",
+        "Tap Share.",
+        "Tap “Add to Home Screen”.",
+        "Open SORA from your Home Screen and sign in."
+      ],
+      "note": "No native iOS App Store app is claimed. PWA install is the supported path."
+    }
+  ]
+}

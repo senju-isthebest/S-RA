@@ -1,0 +1,35 @@
+name = "sora-ai-gateway"
+main = "src/index.ts"
+compatibility_date = "2026-03-01"
+
+[vars]
+# REQUIRED: Firebase project ID used to verify ID tokens (aud/iss).
+FIREBASE_PROJECT_ID = ""
+# Optional: comma-separated owner UIDs or emails allowed to access admin endpoints.
+SORA_OWNER_UIDS = ""
+SORA_OWNER_EMAILS = ""
+# CORS allowlist (comma-separated origins). Leave empty to deny browser cross-origin.
+ALLOWED_ORIGINS = ""
+# Default provider/model (server-side only). GEMINI_API_KEY must be set as secret.
+DEFAULT_PROVIDER = "GEMINI"
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+
+# Quota/budget defaults (configurable; also adjustable via owner admin API when authenticated).
+DAILY_LIMIT_TOKENS = "20000"
+WEEKLY_LIMIT_TOKENS = "100000"
+MONTHLY_LIMIT_TOKENS = "300000"
+GLOBAL_MONTHLY_BUDGET_TOKENS = "5000000"
+RESERVED_CAPACITY_TOKENS = "250000"
+MIN_USER_ALLOCATION_TOKENS = "5000"
+MAX_REQUEST_TOKENS = "4000"
+MAX_CONCURRENT_PER_USER = "2"
+REQUESTS_PER_MINUTE = "20"
+ALLOCATION_PERIOD_DAYS = "30"
+
+[[durable_objects.bindings]]
+name = "QUOTA_DO"
+class_name = "QuotaDurableObject"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["QuotaDurableObject"]

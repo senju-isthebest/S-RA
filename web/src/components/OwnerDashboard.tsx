@@ -48,17 +48,63 @@ function relativeDate(value: string, ar: boolean): string {
   return ar ? `منذ ${days} أيام` : `${days} days ago`;
 }
 
-export function OwnerDashboard({ session, config, lang = 'en' }: {
-  session: AuthSession; config: FirebaseWebEnv; lang?: AppLanguage;
+export function OwnerDashboard({ session, config, lang = 'en', gatewayBaseUrl = '' }: {
+  session: AuthSession; config: FirebaseWebEnv; lang?: AppLanguage; gatewayBaseUrl?: string;
 }) {
   const ar = lang === 'ar';
   const locale = ar ? 'ar-JO' : 'en-US';
   const [profiles, setProfiles] = useState<OwnerProfile[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [gwBusy, setGwBusy] = useState(false);
+  const [gwSaving, setGwSaving] = useState(false);
+  const [gwError, setGwError] = useState('');
+  const [gwMetrics, setGwMetrics] = useState<any>(null);
+  const [gwConfigDraft, setGwConfigDraft] = useState<any>(null);
   const [search, setSearch] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('recent');
   const isOwner = useMemo(() => decodeOwnerClaim(session.idToken), [session.idToken]);
+
+  const loadGateway = useCallback(async () => {
+    const base = gatewayBaseUrl.trim();
+    if (!base) { setGwMetrics(null); setGwConfigDraft(null); setGwError(''); return; }
+    setGwBusy(true); setGwError('');
+    try {
+      const headers = { Authorization: `Bearer ${session.idToken}` };
+      const [mRes, cRes] = await Promise.all([
+        fetch(`${base.replace(/\/+$/, '')}/v1/admin/metrics`, { headers }),
+        fetch(`${base.replace(/\/+$/, '')}/v1/admin/config`, { headers })
+      ]);
+      const m = await mRes.json().catch(() => ({}));
+      const c = await cRes.json().catch(() => ({}));
+      if (!mRes.ok) throw new Error(m?.error || `Metrics HTTP ${mRes.status}`);
+      if (!cRes.ok) throw new Error(c?.error || `Config HTTP ${cRes.status}`);
+      setGwMetrics(m);
+      setGwConfigDraft(c?.config ?? m?.config ?? null);
+    } catch (e) {
+      setGwError(e instanceof Error ? e.message : 'Gateway unavailable');
+      setGwMetrics(null);
+    } finally { setGwBusy(false); }
+  }, [gatewayBaseUrl, session.idToken]);
+
+  const saveGatewayConfig = useCallback(async () => {
+    const base = gatewayBaseUrl.trim();
+    if (!base || !gwConfigDraft) return;
+    setGwSaving(true); setGwError('');
+    try {
+      const res = await fetch(`${base.replace(/\/+$/, '')}/v1/admin/config`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.idToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(gwConfigDraft)
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error || `Config HTTP ${res.status}`);
+      setGwConfigDraft(data?.config ?? gwConfigDraft);
+      await loadGateway();
+    } catch (e) {
+      setGwError(e instanceof Error ? e.message : 'Could not save config');
+    } finally { setGwSaving(false); }
+  }, [gatewayBaseUrl, gwConfigDraft, loadGateway, session.idToken]);
 
   const loadProfiles = useCallback(async () => {
     if (!isOwner) {
@@ -111,6 +157,7 @@ export function OwnerDashboard({ session, config, lang = 'en' }: {
   }, [ar, config.databaseId, config.projectId, isOwner, session.idToken]);
 
   useEffect(() => { void loadProfiles(); }, [loadProfiles]);
+  useEffect(() => { void loadGateway(); }, [loadGateway]);
 
   const totalMinutes = profiles.reduce((sum, p) => sum + Math.max(0, p.weeklyStudyMinutes), 0);
   const averageStreak = profiles.length
@@ -155,6 +202,62 @@ export function OwnerDashboard({ session, config, lang = 'en' }: {
 
       {error && <div className="owner-error"><strong>!</strong><span>{error}</span></div>}
       <div className="owner-section-heading"><div><span className="owner-section-kicker">{ar ? 'الصورة العامة' : 'AT A GLANCE'}</span><h2>{ar ? 'مؤشرات المنصة' : 'Platform overview'}</h2></div><span className="owner-updated-label"><span className="owner-live-dot" /> {ar ? 'لقطة من ملفات الحسابات عند التحديث' : 'Account profile snapshot on refresh'}</span></div>
+
+      <div className="card" style={{ marginBottom: 16, borderColor: 'rgba(255,120,80,0.2)', background: 'linear-gradient(180deg, rgba(36,18,18,0.72), rgba(16,12,14,0.82))' }}>
+        <div style={{ display:'flex', justifyContent:'space-between', gap:12, alignItems:'center', flexWrap:'wrap' }}>
+          <div>
+            <h3 style={{ margin: 0, color: '#fff3ee' }}>{ar ? 'بوابة الذكاء الاصطناعي المُدارة' : 'Managed AI Gateway'}</h3>
+            <p className="muted" style={{ margin: '4px 0 0' }}>{ar ? 'مقاييس وتحكم من الخادم. لا أسرار ولا مفاتيح في الواجهة.' : 'Server-side metrics and controls. No provider secrets are exposed to the client.'}</p>
+          </div>
+          <button type="button" className="btn secondary" onClick={() => void loadGateway()} disabled={gwBusy || !gatewayBaseUrl.trim()}>{gwBusy ? (ar ? 'جارٍ التحميل...' : 'Loading…') : (ar ? 'تحديث' : 'Refresh')}</button>
+        </div>
+        {!gatewayBaseUrl.trim() && <p className="muted" style={{ marginTop: 10 }}>{ar ? 'غير مُهيأ. اضبط VITE_SORA_AI_GATEWAY_URL وانشر العامل.' : 'Not configured. Set VITE_SORA_AI_GATEWAY_URL and deploy the Worker to enable managed AI.'}</p>}
+        {gwError && <p role="alert" style={{ color: 'var(--danger)', marginTop: 10 }}>Gateway: {gwError}</p>}
+        {gwMetrics && (
+          <>
+            <div className="kpi-grid" style={{ marginTop: 12 }}>
+              <div className="kpi-box"><span>{ar ? 'مستخدمو AI النشطون' : 'Active AI users'}</span><strong>{String(gwMetrics.activeUsers ?? 0)}</strong></div>
+              <div className="kpi-box"><span>{ar ? 'الرموز المستخدمة (شهر)' : 'Month used (tokens)'}</span><strong>{String(gwMetrics.monthUsedTokens ?? 0)}</strong></div>
+              <div className="kpi-box"><span>{ar ? 'الرموز المحجوزة' : 'Reserved (tokens)'}</span><strong>{String(gwMetrics.monthReservedTokens ?? 0)}</strong></div>
+              <div className="kpi-box"><span>{ar ? 'المتبقي العالمي' : 'Global remaining'}</span><strong>{String(gwMetrics.globalRemainingTokens ?? 0)}</strong></div>
+              <div className="kpi-box"><span>{ar ? 'الطلبات المرفوضة' : 'Denied requests'}</span><strong>{String(gwMetrics.counters?.denials ?? 0)}</strong></div>
+              <div className="kpi-box"><span>{ar ? 'مكتمل / مسترد' : 'Settled / Refunded'}</span><strong>{String(gwMetrics.counters?.settles ?? 0)} / {String(gwMetrics.counters?.refunds ?? 0)}</strong></div>
+            </div>
+            <p className="muted" style={{ marginTop: 10 }}>
+              {ar ? 'ملاحظة: الحصص بالرموز (tokens) وليست تكلفة مالية مباشرة. التكلفة الفعلية تعتمد على تسعير المزود.' : 'Note: quotas are token-based, not direct monetary cost. Actual cost depends on provider pricing and reported usage.'}
+              {' '}{ar ? 'صحة المزود:' : 'Provider health:'} {gwMetrics.provider?.configured ? (ar ? 'مُهيأ' : 'configured') : (ar ? 'غير مُهيأ' : 'not configured')} ({String(gwMetrics.provider?.model ?? 'n/a')}).
+            </p>
+          </>
+        )}
+        {gwConfigDraft && (
+          <div style={{ marginTop: 14 }}>
+            <h4 style={{ margin: '0 0 8px', color: '#ffe9e2' }}>{ar ? 'حدود التحكم (خادم)' : 'Server limits (owner-controlled)'}</h4>
+            <div className="grid-2" style={{ gap: 10 }}>
+              {[
+                ['dailyLimitTokens', ar ? 'حد يومي (رموز)' : 'Daily limit (tokens)'],
+                ['weeklyLimitTokens', ar ? 'حد أسبوعي (رموز)' : 'Weekly limit (tokens)'],
+                ['monthlyLimitTokens', ar ? 'حد شهري/مستخدم (رموز)' : 'Monthly/user limit (tokens)'],
+                ['globalMonthlyBudgetTokens', ar ? 'ميزانية شهرية عالمية (رموز)' : 'Global monthly budget (tokens)'],
+                ['reservedCapacityTokens', ar ? 'سعة محجوزة (رموز)' : 'Reserved capacity (tokens)'],
+                ['minUserAllocationTokens', ar ? 'أدنى تخصيص/مستخدم' : 'Min per-user allocation'],
+                ['maxRequestTokens', ar ? 'حد الطلب الأقصى' : 'Max request tokens'],
+                ['requestsPerMinute', ar ? 'طلبات/دقيقة' : 'Requests/minute'],
+                ['maxConcurrentPerUser', ar ? 'طلبات متزامنة/مستخدم' : 'Concurrent/user'],
+                ['allocationPeriodDays', ar ? 'فترة النشاط (أيام)' : 'Active-user period (days)'],
+              ].map(([key,label]) => (
+                <label key={key} style={{ display:'grid', gap:4 }}>
+                  <span className="muted">{label}</span>
+                  <input type="number" min={0} value={Number((gwConfigDraft as any)[key] ?? 0)} onChange={(e) => setGwConfigDraft((p: any) => ({ ...(p||{}), [key]: Number(e.target.value) }))} />
+                </label>
+              ))}
+            </div>
+            <div className="row-wrap" style={{ marginTop: 10 }}>
+              <button type="button" className="btn" onClick={() => void saveGatewayConfig()} disabled={gwSaving || gwBusy || !isOwner}>{gwSaving ? (ar ? 'جارٍ الحفظ...' : 'Saving…') : (ar ? 'حفظ إعدادات الخادم' : 'Save server config')}</button>
+              <span className="muted">{ar ? 'يُطبّق على الطلبات الجديدة بعد الحفظ. القيم رموز/طلبات وليست مبالغ مالية.' : 'Applies to new requests after save. Values are tokens/requests, not currency.'}</span>
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className="owner-stat-grid">
         <article className="owner-stat-card owner-stat-violet"><div className="owner-stat-top"><span className="owner-stat-icon">♙</span><span className="owner-stat-caption">{ar ? 'إجمالي الحسابات' : 'TOTAL ACCOUNTS'}</span></div><strong>{busy && profiles.length === 0 ? '—' : profiles.length.toLocaleString(locale)}</strong><div className="owner-stat-foot"><span className="owner-stat-trend">↗ {newThisWeek}</span><span>{ar ? 'حساب جديد خلال 7 أيام' : 'new in the last 7 days'}</span></div><div className="owner-stat-decoration">01</div></article>

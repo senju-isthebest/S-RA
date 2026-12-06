@@ -18,6 +18,12 @@ win:
       arch:
         - x64
   artifactName: SORA-Setup-${version}-${arch}.${ext}
+mac:
+  target:
+    - target: dmg
+    - target: zip
+  category: public.app-category.education
+  artifactName: SORA-${version}-${arch}.${ext}
 nsis:
   oneClick: false
   perMachine: false

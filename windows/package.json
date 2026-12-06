@@ -10,7 +10,8 @@
     "build": "tsc && tsc -p tsconfig.renderer.json",
     "test": "npm run build && node --test dist/tests/*.test.js",
     "start": "npm run build && electron .",
-    "package:win": "npm run build && electron-builder --win nsis msi"
+    "package:win": "npm run build && electron-builder --win nsis msi",
+    "package:mac": "npm run build && electron-builder --mac dmg zip"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

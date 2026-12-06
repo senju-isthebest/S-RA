@@ -95,7 +95,7 @@ export interface StudyAssistantResponse {
   action: StudyAssistantAction;
   text: string;
   /** `LOCAL` means no model was called (for example, research found no source passages). */
-  provider: 'OLLAMA' | 'GEMINI' | 'LOCAL';
+  provider: 'OLLAMA' | 'GEMINI' | 'SORA' | 'LOCAL';
   model: string;
   researchEvidence?: ResearchEvidence[];
   citationAudit?: CitationAudit;
@@ -165,7 +165,8 @@ export async function runStudyAssistant(
   runtimeGeminiApiKey: string,
   localOnlyPrivacyMode: boolean,
   signal?: AbortSignal,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  options?: { gatewayBaseUrl?: string; firebaseIdToken?: string }
 ): Promise<StudyAssistantResponse> {
   const targetLang = lang === 'ar' ? 'Arabic' : 'English';
   const context = buildGroundedBookContext(req);
@@ -272,7 +273,9 @@ export async function runStudyAssistant(
   const aiResult = await generateWithRouter(userPrompt, systemPrompt, aiConfig, fetchImpl, {
     localOnlyPrivacyMode,
     runtimeGeminiApiKey,
-    signal
+    signal,
+    gatewayBaseUrl: options?.gatewayBaseUrl,
+    firebaseIdToken: options?.firebaseIdToken
   });
 
   const cleanReply = redactSecrets(aiResult.text, [runtimeGeminiApiKey]);

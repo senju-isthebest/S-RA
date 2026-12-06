@@ -1,0 +1,118 @@
+name: SORA Release Artifacts (Manual)
+
+# Manual only. This workflow builds artifacts and uploads them as workflow artifacts.
+# It does NOT publish a GitHub Release, does NOT upload release assets, and does NOT deploy.
+# Publishing must be a deliberate, reviewed manual step outside this workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_android:
+        description: 'Build Android APK (debug; release requires signing secrets)'
+        type: boolean
+        default: true
+      build_windows:
+        description: 'Build Windows installers (NSIS/MSI, unsigned unless signing configured)'
+        type: boolean
+        default: true
+      build_macos:
+        description: 'Build macOS artifacts on macOS runner (unsigned/unnotarized unless Apple credentials configured)'
+        type: boolean
+        default: false
+
+jobs:
+  android:
+    if: inputs.build_android
+    name: Android APK (debug)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Generate CI debug keystore
+        run: |
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+      - name: Build debug APK
+        run: gradle :app:assembleDebug --no-daemon
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sora-android-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  windows:
+    if: inputs.build_windows
+    name: Windows installers (unsigned unless configured)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: windows/package-lock.json
+      - name: Install
+        run: npm ci --include=optional
+      - name: Build
+        run: npm run build
+      - name: Package (NSIS + MSI)
+        run: npx electron-builder --win nsis msi --publish never
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sora-windows-installers
+          path: |
+            windows/release/*.exe
+            windows/release/*.msi
+            windows/release/*.blockmap
+            windows/release/latest*.yml
+          if-no-files-found: warn
+
+  macos:
+    if: inputs.build_macos
+    name: macOS artifacts (unsigned/unnotarized unless configured)
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: windows/package-lock.json
+      - name: Install
+        run: npm ci --include=optional
+      - name: Build
+        run: npm run build
+      - name: Package macOS
+        run: npx electron-builder --mac dmg zip --publish never
+        env:
+          # Do not set signing/notarization secrets unless intentionally configured in GitHub secrets.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sora-macos-artifacts
+          path: |
+            windows/release/*.dmg
+            windows/release/*.zip
+            windows/release/*.blockmap
+            windows/release/latest*.yml
+          if-no-files-found: warn

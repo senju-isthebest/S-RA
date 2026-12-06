@@ -167,6 +167,35 @@ export async function signInWithEmail(
   return session;
 }
 
+export async function signInWithGoogleIdToken(
+  googleIdToken: string,
+  cfg: FirebaseWebEnv,
+  fetchImpl: typeof fetch = fetch
+): Promise<AuthSession> {
+  const data = await callIdentityToolkit(
+    'accounts:signInWithIdp',
+    {
+      postBody: `id_token=${encodeURIComponent(googleIdToken)}&providerId=google.com`,
+      requestUri: typeof window !== 'undefined' ? window.location.origin : 'http://localhost',
+      returnIdpCredential: true,
+      returnSecureToken: true
+    },
+    cfg,
+    fetchImpl
+  );
+  const expiresSec = Number(data.expiresIn ?? 3600);
+  const session: AuthSession = {
+    uid: String(data.localId ?? ''),
+    email: String(data.email ?? ''),
+    displayName: String(data.displayName ?? '') || String(data.email ?? '').split('@')[0] || 'Student',
+    idToken: String(data.idToken ?? ''),
+    refreshToken: String(data.refreshToken ?? ''),
+    expiresAtMillis: Date.now() + expiresSec * 1000
+  };
+  await ensureUserProfile(session, cfg, fetchImpl);
+  return session;
+}
+
 export async function refreshAuthSession(
   session: AuthSession,
   cfg: FirebaseWebEnv,

@@ -400,3 +400,88 @@ The highest-value remaining differentiation is not another chat surface: it is t
 - Android sign-in needs the project’s `google-services.json` (kept out of source control) to generate the Web client ID.
 - Live Firebase auth/sync and production 403 investigation need authorized project configuration and credentials. No mandatory paid service was added in this phase. The new research retrieval and Knowledge Universe operate locally; AI synthesis uses the existing provider setup and its existing provider limits/costs.
 - Windows signing needs an authorized code-signing certificate; without one, artifacts are unsigned and Windows may show a publisher warning.
+
+## 2026-12-05 - LyrixBot-inspired premium UI redesign pass (Web/PWA + Windows, local)
+
+### Objective
+- Start the requested premium redesign for Web/PWA and Windows Desktop (visual inspiration only from LyrixBot: dark layered surfaces, glass panels, violet/cyan accent system, stronger hierarchy, polished controls/cards, responsive behavior) while preserving SORA identity and all existing functionality.
+
+### What changed
+- web/src/styles.css: replaced the base design-token/system layer with a cohesive SORA premium theme (dark-first + light tokens), layered ambient background, glass topbar/nav, refined cards/buttons/inputs/badges/KPI/chart/modal styling, focus-visible outlines, RTL-safe borders/radius handling, and responsive dashboard rules. Kept existing component-specific styles below the system layer.
+- web/src/App.tsx: redesigned Dashboard into a premium hero + stat tiles + cleaner library/analytics/next-step cards (same data/actions/handlers). Re-inserted the missing Analytics/Knowledge Universe/Classroom tab render blocks (wired to existing handlers/components) so the redesigned shell keeps existing navigation/features intact.
+- windows/src/renderer/styles.css: full visual refresh with matching SORA token system (glass surfaces, ambient gradient, premium sidebar/topbar/cards/buttons/inputs/badges/progress/list states, responsive desktop/mobile layout). No renderer logic/IPC contract changes.
+- Did not touch Android, Firebase rules/schema/sync behavior, secrets, or Electron main/preload IPC/security settings.
+
+### Verification (exact)
+- web: 
+pm run typecheck PASS.
+- web: 
+pm test -- --reporter=dot PASS (**127 passed, 19 files**).
+- web: 
+pm run test:quality PASS (citation precision 1.00 / recall 0.88 / risk recall 1.00; conflict precision/recall/signal 1.00).
+- web: 
+pm run build PASS (CSS 28.12 kB / 7.18 kB gzip; main JS 664.57 kB / 203.40 kB gzip; warnings remain for large PDF worker/parser/main chunk).
+- windows: 
+pm run typecheck PASS.
+- windows: 
+pm test PASS (**13 pass, 0 fail**).
+- windows: 
+pm run build PASS.
+
+### Not verified / blocked
+- No Windows installer packaging (lectron-builder/signing) run; no install/launch/update/uninstall smoke.
+- No browser visual QA screenshots/interactive smoke in this pass (no dev server left running). Real mobile/desktop visual QA, RTL/LTR manual pass, and PWA install checks remain needed.
+- Full per-screen bespoke redesign of every web modal/component (AI panel, export modal, classroom/universe internal layouts, owner dashboard internals) is only partially covered by the new shared token system; deeper component-level polish remains.
+
+### Next move
+- Run web dev visual QA (desktop/mobile widths, dark/light, Arabic RTL/English LTR) and fix any regressions; then apply the same design language to remaining high-traffic component internals (AI panel, export modal, owner dashboard, classroom/knowledge universe detail states) and build/verify Windows installer output if environment allows.
+
+## 2026-12-05 - Public Inferno site + auth/download/SEO pass (Web/PWA + Windows packaging verified)
+
+### Objective
+- Continue the premium redesign into a real public product surface: cinematic landing page, dedicated downloads page, auth-gated web entry, route-aware SEO, and verified Windows packaging. Preserve existing workspace/functionality and avoid fake platform/auth/download claims.
+
+### What changed
+- web/src/App.tsx: added public/app routing (/, /download, /app) with intended-destination handling (
+ext=/app), session-aware continue-to-web flow, sign-out return to home, and route-aware SEO/OG metadata updates.
+- web/src/WorkspaceApp.tsx: preserved existing workspace as the authenticated app shell (renamed component) and added home/sign-out callbacks without changing study feature logic.
+- web/src/pages/LandingPage.tsx: new cinematic Inferno landing (animated ember canvas with reduced-motion guard, hero proof strip, product mock visual, real-capability features, how-it-works, platform showcase, FAQ, final CTA/footer, EN/AR copy).
+- web/src/pages/DownloadPage.tsx: dedicated /download with honest platform cards. Windows/Android actions render only when real URL env vars are configured (VITE_WINDOWS_DOWNLOAD_URL, VITE_ANDROID_DOWNLOAD_URL); iOS uses Safari Add-to-Home-Screen instructions; macOS marked not available.
+- web/src/pages/AuthGate.tsx: premium auth gate for /app with existing Firebase email/password sign-in+sign-up; added real Firebase Google sign-in path via Google Identity Services ID token -> Firebase ccounts:signInWithIdp (only when configured). Clear config/enablement messaging; no fake success.
+- web/src/sync/firebaseBridge.ts: added signInWithGoogleIdToken() (Firebase-supported IDP flow) used by web auth gate.
+- web/src/styles.css: Inferno public-site/download/auth styling (responsive, focus/hover, floating cards, reduced-motion guard) layered on existing SORA token system.
+- web/index.html + web/.env.example: route/base OG tags, theme color, CSP allowances for Google Identity Services, and env placeholders (VITE_GOOGLE_CLIENT_ID, optional download URL vars).
+- No changes to Firebase rules/schema/sync contracts, Electron IPC/security, Android UI, secrets, or unrelated workspace features.
+
+### Visual/functional QA (actual)
+- Local dev server: 
+pm run dev -- --host 127.0.0.1 --port 4173 (Vite ready). Browser tool inspection on http://127.0.0.1:4173/:
+  - / rendered (title SORA — AI-Powered Study Companion; hero/features/platform sections present). JS layout probe: overflowX = -15 (no horizontal overflow), w=1000 bodyW=985.
+  - /download rendered with honest actions (Web continue; Windows “No public release URL configured…”; Android “No public APK release is published right now.”; macOS not available; iOS PWA steps).
+  - /app?next=/app unauthenticated rendered auth gate with Firebase-not-configured warning and Google-config requirement note.
+  - AR toggle on / switched dir=rtl, lang=ar, title SORA — رفيق الدراسة المدعوم بالذكاء الاصطناعي (verified via DOM evaluation).
+  - Authenticated workspace entry smoke: injected a local session into sessionStorage key sora_web_auth_session_v1 and navigated to /app; workspace rendered (hasTopbar=true, hasWorkspace=true, dashboard hero visible, tab buttons present, overflowX=0). This validates routing/session gate only (no real Firebase network sign-in).
+- Screenshots: browser tool captured screenshots but this text model cannot display image artifacts (screenshot.jpeg unsupported). No screenshot files attached.
+- Not run: real Firebase Google sign-in end-to-end, real email sign-in against live Firebase, physical/mobile-device/browser-matrix QA, Windows installer install/launch smoke.
+
+### Verification (exact)
+- web: 
+pm run typecheck PASS.
+- web: 
+pm test -- --reporter=dot PASS (**127 passed, 19 files**).
+- web: 
+pm run test:quality PASS (2 passed).
+- web: 
+pm run build PASS (index-BwtzlFn7.css 49.83 kB / gzip 10.28 kB; index-xAdz_V6o.js 704.72 kB / gzip 214.10 kB; existing PDF worker/parser/main-chunk warnings remain).
+- windows: 
+pm run typecheck PASS.
+- windows: 
+pm test PASS (**13 pass, 0 fail**).
+- windows: 
+pm run package:win PASS (electron-builder 26.18.1). Verified artifacts in windows/release/: SORA-Setup-1.0.0-x64.exe (146,691,964 bytes, 2026-12-05 10:32:00 PM), SORA-Setup-1.0.0-x64.msi (152,506,368 bytes, 2026-12-05 10:31:16 PM), SORA-Setup-1.0.0-x64.exe.blockmap (154,178 bytes). Code signing skipped (no certificate configured).
+
+### Blockers / remaining
+- **Web Google Sign-In (real):** code path implemented but **not end-to-end verified**. Requires Firebase Auth Google provider enabled, valid VITE_GOOGLE_CLIENT_ID (Web OAuth client) for the project, and the deployed/local origin added to Firebase Auth Authorized domains. Without these, button shows config guidance / Google flow cannot complete.
+- **Windows desktop Google OAuth:** NOT implemented (blocked by safe-architecture/config). Current desktop auth is email/password IPC only. A verifiable secure flow would require: enable Google provider in Firebase, configure OAuth client for desktop, implement main-process system-browser auth (PKCE) + validated loopback/registered callback, exchange code/tokens in main process, sign into Firebase securely, return session via IPC without exposing secrets/tokens to renderer, and handle cancel/expiry/state. No secrets were added.
+- **Install smoke/signing:** Windows installer artifacts exist but are unsigned and were not install/launched/uninstalled. No macOS/iOS native builds; no public Android APK.
+- **Screenshots:** not attachable from this environment/model; rendered QA was done via browser DOM inspection.

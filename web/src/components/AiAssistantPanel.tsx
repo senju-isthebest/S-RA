@@ -25,6 +25,8 @@ interface AiAssistantPanelProps {
   aiConfig: AiProviderConfig;
   runtimeGeminiKey: string;
   localOnlyPrivacyMode: boolean;
+  gatewayBaseUrl?: string;
+  firebaseIdToken?: string;
   analytics: StudyAnalyticsReport;
   questions: QuestionItem[];
   onApplyRevisionPlan: (plan: RevisionPlanResult) => void;
@@ -66,6 +68,8 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
   aiConfig,
   runtimeGeminiKey,
   localOnlyPrivacyMode,
+  gatewayBaseUrl,
+  firebaseIdToken,
   analytics,
   questions,
   onApplyRevisionPlan,
@@ -275,7 +279,9 @@ export const AiAssistantPanel: React.FC<AiAssistantPanelProps> = ({
         aiConfig,
         runtimeGeminiKey,
         localOnlyPrivacyMode,
-        ctrl.signal
+        ctrl.signal,
+        fetch,
+        { gatewayBaseUrl, firebaseIdToken }
       );
       setReplyText(`${res.text}\n\n(${res.provider} • ${res.model})`);
       setResultProvider(res.provider);
