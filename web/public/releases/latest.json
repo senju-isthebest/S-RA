@@ -1,0 +1,132 @@
+{
+    "latestVersion":  "1.0.0",
+    "releaseNotesUrl":  "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.0",
+    "artifacts":  [
+                      {
+                          "fileSizeBytes":  146691842,
+                          "id":  "windows-exe",
+                          "installerType":  "NSIS .exe",
+                          "arch":  "x64",
+                          "availability":  "available",
+                          "name":  "Windows Installer (EXE)",
+                          "downloadUrl":  "https://github.com/senju-isthebest/S-RA/releases/download/v1.0.0/SORA-Setup-1.0.0-x64.exe",
+                          "version":  "1.0.0",
+                          "platform":  "Windows",
+                          "minOs":  "Windows 10+ (x64)",
+                          "releaseNotesUrl":  "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.0",
+                          "note":  "Unsigned NSIS EXE (x64). Verified SHA-256/size from published GitHub Release v1.0.0 asset. SmartScreen trust is not claimed.",
+                          "installSteps":  [
+                                               "Download the Windows EXE installer from the official SORA download button.",
+                                               "Run the installer. Windows SmartScreen may warn because this build is unsigned.",
+                                               "If SmartScreen appears, choose More info then Run anyway only if you trust this official SORA release.",
+                                               "Launch SORA and sign in."
+                                           ],
+                          "sha256":  "74293477F63F9D0FD80500CC5817524C87C1ED8C63B6A23729D1EB25FE1FB96E"
+                      },
+                      {
+                          "fileSizeBytes":  152506368,
+                          "id":  "windows-msi",
+                          "installerType":  "MSI",
+                          "arch":  "x64",
+                          "availability":  "available",
+                          "name":  "Windows Installer (MSI)",
+                          "downloadUrl":  "https://github.com/senju-isthebest/S-RA/releases/download/v1.0.0/SORA-Setup-1.0.0-x64.msi",
+                          "version":  "1.0.0",
+                          "platform":  "Windows",
+                          "minOs":  "Windows 10+ (x64)",
+                          "releaseNotesUrl":  "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.0",
+                          "note":  "Unsigned MSI (x64). Verified SHA-256/size from published GitHub Release v1.0.0 asset. SmartScreen trust is not claimed.",
+                          "installSteps":  [
+                                               "Download the MSI installer from the official SORA download button.",
+                                               "Run the MSI and follow installer prompts.",
+                                               "Windows may warn because this build is unsigned; proceed only if you trust this official SORA release.",
+                                               "Launch SORA and sign in."
+                                           ],
+                          "sha256":  "057728A2C1929818F08EAD3393AA40CFC76E113AB8136FB34CD25F4374A4D9B6"
+                      },
+                      {
+                          "fileSizeBytes":  7027954,
+                          "id":  "android-apk",
+                          "installerType":  "APK",
+                          "arch":  "Android (APK)",
+                          "availability":  "available",
+                          "name":  "Android APK",
+                          "downloadUrl":  "https://github.com/senju-isthebest/S-RA/releases/download/v1.0.0/app-release.apk",
+                          "version":  "1.0.0",
+                          "platform":  "Android",
+                          "minOs":  "Android 7.0+ (minSdk 24)",
+                          "releaseNotesUrl":  "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.0",
+                          "note":  "Signed release APK (verified signature/certificate). Verified SHA-256/size from published GitHub Release v1.0.0 asset.",
+                          "installSteps":  [
+                                               "Download the APK from the official SORA download button.",
+                                               "Allow install from a trusted source if Android prompts you.",
+                                               "Open SORA and sign in."
+                                           ],
+                          "sha256":  "F6D7D569A2BAB1A3DD1D99463C732F18C4E0ECC642AF8B4DA644B3DEC0877869"
+                      },
+                      {
+                          "fileSizeBytes":  null,
+                          "id":  "macos-dmg",
+                          "installerType":  "DMG",
+                          "arch":  "Apple Silicon / Intel (when built)",
+                          "availability":  "unsupported",
+                          "name":  "macOS (DMG)",
+                          "downloadUrl":  "",
+                          "version":  "1.0.0",
+                          "platform":  "macOS",
+                          "minOs":  "macOS (to be verified)",
+                          "releaseNotesUrl":  "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.0",
+                          "note":  "macOS installer is not yet published. A verified build requires macOS packaging, Apple signing, and notarization.",
+                          "installSteps":  [
+                                               "Download the DMG from the official SORA download button.",
+                                               "Open the DMG and install SORA.",
+                                               "If unsigned/unnotarized, Gatekeeper may block launch until Apple signing/notarization is configured."
+                                           ],
+                          "sha256":  ""
+                      },
+                      {
+                          "fileSizeBytes":  null,
+                          "id":  "macos-zip",
+                          "installerType":  "ZIP",
+                          "arch":  "Apple Silicon / Intel (when built)",
+                          "availability":  "unsupported",
+                          "name":  "macOS (ZIP)",
+                          "downloadUrl":  "",
+                          "version":  "1.0.0",
+                          "platform":  "macOS",
+                          "minOs":  "macOS (to be verified)",
+                          "releaseNotesUrl":  "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.0",
+                          "note":  "macOS installer is not yet published. A verified build requires macOS packaging, Apple signing, and notarization.",
+                          "installSteps":  [
+                                               "Download the ZIP from the official SORA download button.",
+                                               "Unzip and move SORA to Applications.",
+                                               "If unsigned/unnotarized, Gatekeeper may block launch until Apple signing/notarization is configured."
+                                           ],
+                          "sha256":  ""
+                      },
+                      {
+                          "fileSizeBytes":  null,
+                          "id":  "ios-pwa",
+                          "installerType":  "Safari Add to Home Screen",
+                          "arch":  "Safari / PWA",
+                          "availability":  "available",
+                          "name":  "SORA Web App (PWA)",
+                          "downloadUrl":  "",
+                          "version":  "1.0.0",
+                          "platform":  "iPhone \u0026 iPad",
+                          "minOs":  "iOS/iPadOS Safari (modern)",
+                          "releaseNotesUrl":  "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.0",
+                          "note":  "No native iOS App Store app is claimed. PWA install is the supported path.",
+                          "installSteps":  [
+                                               "Open SORA in Safari on iPhone/iPad.",
+                                               "Tap Share.",
+                                               "Tap Add to Home Screen.",
+                                               "Open SORA from your Home Screen and sign in."
+                                           ],
+                          "sha256":  ""
+                      }
+                  ],
+    "channel":  "stable",
+    "product":  "SORA",
+    "releaseDate":  "2026-12-06"
+}
