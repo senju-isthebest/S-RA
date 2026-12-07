@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   generateWithRouter,
   testGeminiConnection,
@@ -9,7 +9,7 @@ import type { RevisionPlanResult } from './ai/studyAssistant';
 import { AiAssistantPanel } from './components/AiAssistantPanel';
 import { AnalyticsSection } from './components/AnalyticsSection';
 import { OwnerDashboard } from './components/OwnerDashboard';
-import { GoogleSignInButton } from './components/GoogleSignInButton';
+import { LoginPage, PublicLandingPage, RouteMessage } from './components/PublicPages';
 import { ExportPreviewModal } from './components/ExportPreviewModal';
 import { computeStudyAnalytics } from './engine/analyticsEngine';
 import type { ExportDocType } from './engine/pdfExporter';
@@ -58,6 +58,7 @@ import type {
   SoraWorkspaceState,
   SyncOperation
 } from './types/sora';
+import { appPathForSection, getAppSection, getLoginDestination, resolveRoute, type RouteLocation } from './routing';
 
 type NavTab =
   | 'dashboard'
@@ -177,12 +178,19 @@ export function evaluateMathExpression(expr: string): string {
 }
 
 export default function App() {
+  const [routeLocation, setRouteLocation] = useState<RouteLocation>(() => ({
+    pathname: typeof window === 'undefined' ? '/' : window.location.pathname,
+    search: typeof window === 'undefined' ? '' : window.location.search,
+    hash: typeof window === 'undefined' ? '' : window.location.hash
+  }));
   const [authSession, setAuthSession] = useState<AuthSession | null>(() => store.loadAuthSession());
   const [workspace, setWorkspace] = useState<SoraWorkspaceState>(() =>
     store.loadWorkspace(store.loadAuthSession()?.uid)
   );
   const [syncState, setSyncState] = useState(() => store.loadSyncMeta(store.loadAuthSession()?.uid));
-  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<NavTab>(() =>
+    typeof window === 'undefined' ? 'dashboard' : getAppSection(window.location.pathname) ?? 'dashboard'
+  );
   const [selectedBookId, setSelectedBookId] = useState<string>(
     () => store.loadWorkspace(store.loadAuthSession()?.uid).books[0]?.id ?? ''
   );
@@ -201,6 +209,19 @@ export default function App() {
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [showPassword, setShowPassword] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
+
+  const navigate = useCallback((to: string, replace = false) => {
+    if (typeof window === 'undefined') return;
+    const target = new URL(to, window.location.origin);
+    if (target.origin !== window.location.origin) return;
+    const method = replace ? 'replaceState' : 'pushState';
+    window.history[method]({}, '', `${target.pathname}${target.search}${target.hash}`);
+    setRouteLocation({ pathname: target.pathname, search: target.search, hash: target.hash });
+  }, []);
+  const navigateToTab = (tab: NavTab) => {
+    setActiveTab(tab);
+    navigate(appPathForSection(tab));
+  };
 
   // Library upload form
   const [uploadTitle, setUploadTitle] = useState('');
@@ -247,6 +268,36 @@ export default function App() {
   const firebaseEnv = useMemo(() => readFirebaseWebEnv(), []);
   const firebaseConfigured = isFirebaseSyncConfigured(firebaseEnv);
   const analyticsReport = useMemo(() => computeStudyAnalytics(workspace), [workspace]);
+  const routeResolution = resolveRoute(routeLocation, Boolean(authSession));
+
+  useEffect(() => {
+    const onPopState = () => setRouteLocation({
+      pathname: window.location.pathname,
+      search: window.location.search,
+      hash: window.location.hash
+    });
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    if (routeResolution.page === 'redirect') {
+      const current = `${routeLocation.pathname}${routeLocation.search}${routeLocation.hash}`;
+      if (routeResolution.to !== current) navigate(routeResolution.to, true);
+    }
+  }, [navigate, routeLocation, routeResolution]);
+
+  useEffect(() => {
+    const section = getAppSection(routeLocation.pathname);
+    if (section) setActiveTab(section);
+  }, [routeLocation.pathname]);
+
+  useEffect(() => {
+    if (routeLocation.pathname === '/login') {
+      const mode = new URLSearchParams(routeLocation.search).get('mode');
+      setAuthMode(mode === 'signup' ? 'signup' : 'signin');
+    }
+  }, [routeLocation.pathname, routeLocation.search]);
 
   useEffect(() => {
     applyDocumentDirection(lang);
@@ -466,6 +517,7 @@ export default function App() {
       setWorkspace(merged);
       setSelectedBookId(merged.books[0]?.id ?? '');
       setBanner(`Signed in as ${session.email}`);
+      navigate(getLoginDestination(routeLocation.search), true);
     } catch (err) {
       setBanner(err instanceof Error ? err.message : 'Authentication failed');
     } finally {
@@ -499,6 +551,7 @@ export default function App() {
     try {
       const session = await signInWithGoogleAccessToken(credential, firebaseEnv);
       await acceptAuthenticatedSession(session);
+      navigate(getLoginDestination(routeLocation.search), true);
     } catch (err) {
       setBanner(err instanceof Error ? err.message : (lang === 'ar' ? 'تعذر تسجيل الدخول باستخدام Google.' : 'Google sign-in failed.'));
     } finally { setAuthBusy(false); }
@@ -525,6 +578,7 @@ export default function App() {
     setSelectedBookId(guestState.books[0]?.id ?? '');
     setSyncState(store.loadSyncMeta('guest'));
     setBanner('Signed out. Ephemeral session secrets cleared.');
+    navigate('/login', true);
   };
 
   const handleDeleteAccount = async () => {
@@ -629,7 +683,7 @@ export default function App() {
     setUploadTitle('');
     setUploadRawText('');
     setExtractedPdfPages(undefined);
-    setActiveTab('reader');
+    navigateToTab('reader');
   };
 
   const handleDeleteBook = (bookId: string) => {
@@ -867,6 +921,52 @@ export default function App() {
   const bookCards = workspace.flashcards.filter((c) => !selectedBook || c.bookId === selectedBook.id);
   const currentCard = bookCards[cardIdx % Math.max(1, bookCards.length)];
 
+  const setPublicLanguage = (nextLang: AppLanguage) => {
+    setWorkspace((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, language: nextLang, updatedAtMillis: Date.now() }
+    }));
+  };
+
+  if (routeResolution.page === 'landing') {
+    return <PublicLandingPage lang={lang} onLanguageChange={setPublicLanguage} onNavigate={(path) => navigate(path)} />;
+  }
+
+  if (routeResolution.page === 'login') {
+    return <LoginPage
+      lang={lang}
+      onLanguageChange={setPublicLanguage}
+      firebaseConfigured={firebaseConfigured}
+      googleClientId={firebaseEnv.googleClientId ?? ''}
+      email={authEmail}
+      onEmailChange={setAuthEmail}
+      password={authPassword}
+      onPasswordChange={setAuthPassword}
+      displayName={authDisplayName}
+      onDisplayNameChange={setAuthDisplayName}
+      mode={authMode}
+      onModeChange={setAuthMode}
+      showPassword={showPassword}
+      onShowPasswordChange={setShowPassword}
+      busy={authBusy}
+      message={banner}
+      onGoogleCredential={(accessToken) => void handleGoogleCredential(accessToken)}
+      onBusyChange={setAuthBusy}
+      onError={setBanner}
+      onSubmit={(event) => { event.preventDefault(); void handleAuthAction(authMode); }}
+      onReset={() => void handlePasswordReset()}
+      onNavigate={(path) => navigate(path)}
+    />;
+  }
+
+  if (routeResolution.page === 'redirect') {
+    return <RouteMessage lang={lang} title={lang === 'ar' ? 'جارٍ فتح مساحتك' : 'Opening your study space'} body={lang === 'ar' ? 'لحظة واحدة…' : 'One moment…'} />;
+  }
+
+  if (routeResolution.page === 'not-found') {
+    return <RouteMessage lang={lang} title={lang === 'ar' ? 'الصفحة غير موجودة' : 'Page not found'} body={lang === 'ar' ? 'تحقق من الرابط وحاول مرة أخرى.' : 'Check the address and try again.'} />;
+  }
+
   return (
     <div className="app-shell" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
       <header className="topbar">
@@ -917,7 +1017,7 @@ export default function App() {
             key={tabId}
             type="button"
             className={`tab-btn ${activeTab === tabId ? 'active' : ''}`}
-            onClick={() => setActiveTab(tabId)}
+            onClick={() => navigateToTab(tabId)}
             aria-current={activeTab === tabId ? 'page' : undefined}
           >
             <span className="nav-icon" aria-hidden="true">{icon}</span>
@@ -925,7 +1025,7 @@ export default function App() {
           </button>
         ))}
         {hasOwnerClaim(authSession?.idToken) && (
-          <button type="button" className={`tab-btn ${activeTab === 'owner' ? 'active' : ''}`} onClick={() => setActiveTab('owner')} aria-current={activeTab === 'owner' ? 'page' : undefined}>
+          <button type="button" className={`tab-btn ${activeTab === 'owner' ? 'active' : ''}`} onClick={() => navigateToTab('owner')} aria-current={activeTab === 'owner' ? 'page' : undefined}>
             <span className="nav-icon" aria-hidden="true">◈</span>
             <span className="nav-label">{lang === 'ar' ? 'المالك' : 'Owner'}</span>
           </button>
@@ -956,7 +1056,7 @@ export default function App() {
               <h2>{lang === 'ar' ? `أهلاً ${authSession?.displayName || 'بك'}` : `Welcome${authSession?.displayName ? ` back, ${authSession.displayName}` : ' to SŌRA'}`}</h2>
               <p>{lang === 'ar' ? 'واصل من حيث توقفت، ونظّم جلسة الدراسة التالية.' : 'Pick up where you left off and shape your next study session.'}</p>
               <div className="row-wrap">
-                <button type="button" className="btn" onClick={() => setActiveTab(selectedBook ? 'reader' : 'library')}>
+                <button type="button" className="btn" onClick={() => navigateToTab(selectedBook ? 'reader' : 'library')}>
                   {selectedBook ? (lang === 'ar' ? 'متابعة الدراسة' : 'Continue studying') : (lang === 'ar' ? 'أضف مادة دراسية' : 'Add study material')} <span aria-hidden="true">→</span>
                 </button>
                 <button type="button" className="btn secondary" onClick={() => setAiPanelOpen(true)}>{lang === 'ar' ? 'اسأل المعلّم الذكي' : 'Ask AI tutor'}</button>
@@ -982,7 +1082,7 @@ export default function App() {
                   className="tab-btn"
                   onClick={() => {
                     setSelectedBookId(b.id);
-                    setActiveTab('reader');
+                    navigateToTab('reader');
                   }}
                 >
                   {b.title} — p.{b.currentPage}/{b.totalPages}
@@ -1006,10 +1106,10 @@ export default function App() {
                 : `${analyticsReport.overallProgressPercent}% overall • ${analyticsReport.submittedExamsCount} exams • ${analyticsReport.totalRecordedFocusMinutes}m focus`}
             </p>
             <div className="row-wrap">
-              <button type="button" className="btn" onClick={() => setActiveTab('analytics')}>
+              <button type="button" className="btn" onClick={() => navigateToTab('analytics')}>
                 {t(lang, 'navAnalytics')}
               </button>
-              <button type="button" className="btn secondary" onClick={() => setActiveTab('library')}>
+              <button type="button" className="btn secondary" onClick={() => navigateToTab('library')}>
                 {t(lang, 'navLibrary')}
               </button>
             </div>
@@ -1105,7 +1205,7 @@ export default function App() {
                       className="tab-btn"
                       onClick={() => {
                         setSelectedBookId(b.id);
-                        setActiveTab('reader');
+                        navigateToTab('reader');
                       }}
                     >
                       {b.title} ({b.totalPages}p)
@@ -1564,63 +1664,36 @@ export default function App() {
         </section>
       )}
 
-      {activeTab === 'security' && (
+      {activeTab === 'security' && authSession && (
         <section className="grid-2">
           <div className="card auth-card">
             <h3>{t(lang, 'authSectionTitle')}</h3>
-            {!firebaseConfigured ? (
-              <p className="muted">{t(lang, 'authNotConfigured')}</p>
-            ) : !authSession ? (
-              <>
-                <p className="muted">{lang === 'ar' ? 'احفظ تقدمك وواصل الدراسة على أجهزتك.' : 'Save your progress and continue learning across your devices.'}</p>
-                <GoogleSignInButton clientId={firebaseEnv.googleClientId ?? ''} lang={lang} disabled={authBusy} onCredential={(accessToken) => void handleGoogleCredential(accessToken)} onBusyChange={setAuthBusy} onError={setBanner} />
-                <div className="auth-divider"><span>{lang === 'ar' ? 'أو بالبريد الإلكتروني' : 'or continue with email'}</span></div>
-                <form className="auth-form" onSubmit={(event) => { event.preventDefault(); void handleAuthAction(authMode); }}>
-                  {authMode === 'signup' && <><label htmlFor="auth-display-name">{t(lang, 'authDisplayName')}</label><input id="auth-display-name" autoComplete="name" value={authDisplayName} onChange={(e) => setAuthDisplayName(e.target.value)} placeholder={t(lang, 'authDisplayName')} /></>}
-                  <label htmlFor="auth-email">{t(lang, 'authEmail')}</label>
-                  <input id="auth-email" autoComplete="email" required value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="name@example.com" type="email" />
-                  <label htmlFor="auth-password">{t(lang, 'authPassword')}</label>
-                  <div className="password-field"><input id="auth-password" autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} required minLength={6} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder={t(lang, 'authPassword')} type={showPassword ? 'text' : 'password'} /><button type="button" className="password-toggle" onClick={() => setShowPassword((shown) => !shown)} aria-label={showPassword ? (lang === 'ar' ? 'إخفاء كلمة المرور' : 'Hide password') : (lang === 'ar' ? 'إظهار كلمة المرور' : 'Show password')}>{showPassword ? (lang === 'ar' ? 'إخفاء' : 'Hide') : (lang === 'ar' ? 'إظهار' : 'Show')}</button></div>
-                  {authMode === 'signin' && <button type="button" className="text-action" disabled={!authEmail.trim()} onClick={() => void handlePasswordReset()}>{lang === 'ar' ? 'نسيت كلمة المرور؟' : 'Forgot password?'}</button>}
-                  <div className="row-wrap">
-                    <button type="submit" className="btn" disabled={authBusy}>
-                      {authBusy ? (lang === 'ar' ? 'جارٍ التحقق…' : 'Please wait…') : authMode === 'signin' ? t(lang, 'authSignIn') : t(lang, 'authSignUp')}
-                    </button>
-                    <button type="button" className="btn secondary" disabled={authBusy} onClick={() => setAuthMode((mode) => mode === 'signin' ? 'signup' : 'signin')}>
-                      {authMode === 'signin' ? (lang === 'ar' ? 'إنشاء حساب' : 'Create account') : (lang === 'ar' ? 'لديك حساب؟ دخول' : 'I have an account')}
-                    </button>
-                  </div>
-                </form>
-              </>
-            ) : (
-              <>
-                <p>
-                  {t(lang, 'authSignedInAs')} <strong>{authSession.displayName || authSession.email}</strong> ({authSession.email})
-                </p>
-                <p className="muted">Firebase UID: <code>{authSession.uid}</code></p>
-                <button type="button" className="btn secondary" onClick={handleSignOut}>
-                  {t(lang, 'authSignOut')}
-                </button>
-                <div className="passage-card" style={{ borderColor: 'var(--danger)' }}>
-                  <strong>{t(lang, 'deleteAccountTitle')}</strong>
-                  <p className="muted">{t(lang, 'deleteAccountHint')}</p>
-                  <input
-                    value={deleteConfirmText}
-                    onChange={(e) => setDeleteConfirmText(e.target.value)}
-                    placeholder={t(lang, 'deleteAccountConfirmPlaceholder')}
-                  />
-                  <button
-                    type="button"
-                    className="btn danger"
-                    disabled={authBusy || deleteConfirmText.trim() !== 'DELETE'}
-                    onClick={handleDeleteAccount}
-                    style={{ marginTop: 8 }}
-                  >
-                    {t(lang, 'deleteAccountBtn')}
-                  </button>
-                </div>
-              </>
-            )}
+            <p>
+              {t(lang, 'authSignedInAs')} <strong>{authSession.displayName || authSession.email}</strong> ({authSession.email})
+            </p>
+            {!firebaseConfigured && <p className="muted">{t(lang, 'authNotConfigured')}</p>}
+            <p className="muted">Firebase UID: <code>{authSession.uid}</code></p>
+            <button type="button" className="btn secondary" onClick={handleSignOut}>
+              {t(lang, 'authSignOut')}
+            </button>
+            <div className="passage-card" style={{ borderColor: 'var(--danger)' }}>
+              <strong>{t(lang, 'deleteAccountTitle')}</strong>
+              <p className="muted">{t(lang, 'deleteAccountHint')}</p>
+              <input
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder={t(lang, 'deleteAccountConfirmPlaceholder')}
+              />
+              <button
+                type="button"
+                className="btn danger"
+                disabled={authBusy || deleteConfirmText.trim() !== 'DELETE'}
+                onClick={handleDeleteAccount}
+                style={{ marginTop: 8 }}
+              >
+                {t(lang, 'deleteAccountBtn')}
+              </button>
+            </div>
 
             <h3 style={{ marginTop: 12 }}>{t(lang, 'syncCenterTitle')}</h3>
             <label className="row-wrap">
