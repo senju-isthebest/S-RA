@@ -11,6 +11,7 @@ export interface FirebaseWebEnv {
   apiKey: string;
   projectId: string;
   databaseId: string;
+  googleClientId?: string;
 }
 
 export class FirebaseSyncError extends Error {
@@ -34,7 +35,8 @@ export function readFirebaseWebEnv(): FirebaseWebEnv {
   return {
     apiKey: env.VITE_FIREBASE_API_KEY?.trim() ?? '',
     projectId: env.VITE_FIREBASE_PROJECT_ID?.trim() ?? '',
-    databaseId: env.VITE_FIREBASE_DATABASE_ID?.trim() || 'ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041'
+    databaseId: env.VITE_FIREBASE_DATABASE_ID?.trim() || 'ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041',
+    googleClientId: env.VITE_FIREBASE_GOOGLE_CLIENT_ID?.trim() ?? ''
   };
 }
 
@@ -56,12 +58,14 @@ function assertConfiguredAndAuthenticated(session: AuthSession | null, cfg: Fire
 
 function mapFirebaseAuthError(rawMsg: string): string {
   switch (rawMsg) {
-    case 'EMAIL_EXISTS':
-      return 'An account with this email already exists.';
     case 'EMAIL_NOT_FOUND':
     case 'INVALID_PASSWORD':
     case 'INVALID_LOGIN_CREDENTIALS':
       return 'Invalid email or password.';
+    case 'INVALID_EMAIL':
+      return 'Enter a valid email address.';
+    case 'EMAIL_EXISTS':
+      return 'An account with this email already exists.';
     case 'USER_DISABLED':
       return 'This account has been disabled.';
     case 'WEAK_PASSWORD : Password should be at least 6 characters':
@@ -72,7 +76,7 @@ function mapFirebaseAuthError(rawMsg: string): string {
     case 'TOO_MANY_ATTEMPTS_TRY_LATER':
       return 'Too many attempts. Please wait and try again.';
     default:
-      return rawMsg || 'Authentication failed.';
+      return 'Authentication failed. Please check your details and try again.';
   }
 }
 
@@ -161,6 +165,46 @@ export async function signInWithEmail(
   };
   await ensureUserProfile(session, cfg, fetchImpl);
   return session;
+}
+
+export async function signInWithGoogleAccessToken(
+  googleAccessToken: string,
+  cfg: FirebaseWebEnv,
+  fetchImpl: typeof fetch = fetch
+): Promise<AuthSession> {
+  if (!googleAccessToken) throw new FirebaseSyncError('AUTH_REQUIRED', 'Google did not return an access token.');
+  const data = await callIdentityToolkit(
+    'accounts:signInWithIdp',
+    {
+      postBody: `access_token=${encodeURIComponent(googleAccessToken)}&providerId=google.com`,
+      requestUri: typeof window === 'undefined' ? 'http://localhost' : window.location.origin,
+      returnIdpCredential: true,
+      returnSecureToken: true
+    },
+    cfg,
+    fetchImpl
+  );
+  const email = String(data.email ?? '');
+  const session: AuthSession = {
+    uid: String(data.localId ?? ''),
+    email,
+    displayName: String(data.displayName ?? '') || email.split('@')[0] || 'Student',
+    idToken: String(data.idToken ?? ''),
+    refreshToken: String(data.refreshToken ?? ''),
+    expiresAtMillis: Date.now() + Number(data.expiresIn ?? 3600) * 1000
+  };
+  if (!session.uid || !session.idToken) throw new FirebaseSyncError('HTTP_ERROR', 'Firebase did not create a session for this Google account.');
+  await ensureUserProfile(session, cfg, fetchImpl);
+  return session;
+}
+
+export async function sendPasswordResetEmail(
+  email: string,
+  cfg: FirebaseWebEnv,
+  fetchImpl: typeof fetch = fetch
+): Promise<void> {
+  if (!email.trim()) throw new FirebaseSyncError('AUTH_REQUIRED', 'Enter your email address first.');
+  await callIdentityToolkit('accounts:sendOobCode', { requestType: 'PASSWORD_RESET', email: email.trim() }, cfg, fetchImpl);
 }
 
 export async function refreshAuthSession(

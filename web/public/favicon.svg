@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="sora-warm" x1="7" y1="40" x2="41" y2="8" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#a83f40"/>
+      <stop offset=".58" stop-color="#f36b4f"/>
+      <stop offset="1" stop-color="#ffad65"/>
+    </linearGradient>
+  </defs>
+  <rect width="48" height="48" rx="14" fill="#171012"/>
+  <circle cx="24" cy="24" r="15" fill="none" stroke="url(#sora-warm)" stroke-width="1.5" opacity=".82"/>
+  <path d="m24 13 3.2 7.8L35 24l-7.8 3.2L24 35l-3.2-7.8L13 24l7.8-3.2z" fill="#fff0e6"/>
+  <circle cx="36" cy="11" r="2" fill="#ffad65"/>
+</svg>

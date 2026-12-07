@@ -9,6 +9,7 @@ import type { RevisionPlanResult } from './ai/studyAssistant';
 import { AiAssistantPanel } from './components/AiAssistantPanel';
 import { AnalyticsSection } from './components/AnalyticsSection';
 import { OwnerDashboard } from './components/OwnerDashboard';
+import { GoogleSignInButton } from './components/GoogleSignInButton';
 import { ExportPreviewModal } from './components/ExportPreviewModal';
 import { computeStudyAnalytics } from './engine/analyticsEngine';
 import type { ExportDocType } from './engine/pdfExporter';
@@ -37,6 +38,8 @@ import {
   pushSyncOperationToFirestore,
   readFirebaseWebEnv,
   signInWithEmail,
+  signInWithGoogleAccessToken,
+  sendPasswordResetEmail,
   signUpWithEmail
 } from './sync/firebaseBridge';
 import type {
@@ -195,6 +198,8 @@ export default function App() {
   const [authPassword, setAuthPassword] = useState('');
   const [authDisplayName, setAuthDisplayName] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [showPassword, setShowPassword] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
 
   // Library upload form
@@ -465,6 +470,46 @@ export default function App() {
       setBanner(err instanceof Error ? err.message : 'Authentication failed');
     } finally {
       setAuthBusy(false);
+    }
+  };
+
+  const acceptAuthenticatedSession = async (session: AuthSession) => {
+    const scopedLocal = store.loadWorkspace(session.uid);
+    store.saveAuthSession(session);
+    setAuthSession(session);
+    setAuthPassword('');
+    setPendingDeleteBookId(null);
+    setSyncState(store.loadSyncMeta(session.uid));
+    try {
+      const remote = await pullWorkspaceFromFirestore(session, firebaseEnv);
+      const { merged } = mergeWorkspaceStates(scopedLocal, remote);
+      store.saveWorkspace(merged, session.uid);
+      setWorkspace(merged);
+      setSelectedBookId(merged.books[0]?.id ?? '');
+    } catch (err) {
+      setBanner(err instanceof Error ? `Signed in; cloud sync is unavailable: ${err.message}` : 'Signed in; cloud sync is unavailable.');
+      return;
+    }
+    setBanner(`Signed in as ${session.email}`);
+  };
+
+  const handleGoogleCredential = async (credential: string) => {
+    if (!firebaseConfigured) { setBanner(t(lang, 'authNotConfigured')); return; }
+    setAuthBusy(true);
+    try {
+      const session = await signInWithGoogleAccessToken(credential, firebaseEnv);
+      await acceptAuthenticatedSession(session);
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : (lang === 'ar' ? 'تعذر تسجيل الدخول باستخدام Google.' : 'Google sign-in failed.'));
+    } finally { setAuthBusy(false); }
+  };
+
+  const handlePasswordReset = async () => {
+    try {
+      await sendPasswordResetEmail(authEmail, firebaseEnv);
+      setBanner(lang === 'ar' ? 'تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك.' : 'Password reset email sent. Check your inbox.');
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : 'Could not send password reset email.');
     }
   };
 
@@ -823,11 +868,14 @@ export default function App() {
   const currentCard = bookCards[cardIdx % Math.max(1, bookCards.length)];
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
       <header className="topbar">
-        <div>
-          <h1 className="brand-title">{t(lang, 'appName')}</h1>
-          <p className="brand-sub">{t(lang, 'tagline')}</p>
+        <div className="topbar-brand">
+          <span className="brand-mark" aria-hidden="true">◇</span>
+          <div>
+            <h1 className="brand-title">{t(lang, 'appName')}</h1>
+            <p className="brand-sub">{t(lang, 'tagline')}</p>
+          </div>
         </div>
         <div className="row-wrap">
           {authSession && <span className="badge ok">{authSession.email}</span>}
@@ -854,33 +902,37 @@ export default function App() {
       <nav className="nav-row" aria-label="Primary navigation">
         {(
           [
-            ['dashboard', 'navDashboard'],
-            ['analytics', 'navAnalytics'],
-            ['library', 'navLibrary'],
-            ['reader', 'navReader'],
-            ['exams', 'navExams'],
-            ['flashcards', 'navFlashcards'],
-            ['notes', 'navNotes'],
-            ['toolbox', 'navToolbox'],
-            ['security', 'navSecurity']
-          ] as Array<[NavTab, keyof typeof import('./i18n/translations').TRANSLATIONS.en]>
-        ).map(([tabId, labelKey]) => (
+            ['dashboard', 'navDashboard', '⌂'],
+            ['analytics', 'navAnalytics', '◷'],
+            ['library', 'navLibrary', '▧'],
+            ['reader', 'navReader', '◫'],
+            ['exams', 'navExams', '▤'],
+            ['flashcards', 'navFlashcards', '▱'],
+            ['notes', 'navNotes', '✎'],
+            ['toolbox', 'navToolbox', '✣'],
+            ['security', 'navSecurity', '⚙']
+          ] as Array<[NavTab, keyof typeof import('./i18n/translations').TRANSLATIONS.en, string]>
+        ).map(([tabId, labelKey, icon]) => (
           <button
             key={tabId}
             type="button"
             className={`tab-btn ${activeTab === tabId ? 'active' : ''}`}
             onClick={() => setActiveTab(tabId)}
+            aria-current={activeTab === tabId ? 'page' : undefined}
           >
-            {t(lang, labelKey)}
+            <span className="nav-icon" aria-hidden="true">{icon}</span>
+            <span className="nav-label">{t(lang, labelKey)}</span>
           </button>
         ))}
         {hasOwnerClaim(authSession?.idToken) && (
-          <button type="button" className={`tab-btn ${activeTab === 'owner' ? 'active' : ''}`} onClick={() => setActiveTab('owner')}>
-            Owner
+          <button type="button" className={`tab-btn ${activeTab === 'owner' ? 'active' : ''}`} onClick={() => setActiveTab('owner')} aria-current={activeTab === 'owner' ? 'page' : undefined}>
+            <span className="nav-icon" aria-hidden="true">◈</span>
+            <span className="nav-label">{lang === 'ar' ? 'المالك' : 'Owner'}</span>
           </button>
         )}
       </nav>
 
+      <main className="app-main">
       {banner && (
         <div className="card">
           <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
@@ -897,11 +949,28 @@ export default function App() {
       )}
 
       {activeTab === 'dashboard' && (
-        <section className="grid-2">
+        <section className="dashboard-view">
+          <div className="dashboard-hero">
+            <div>
+              <span className="dashboard-kicker">{lang === 'ar' ? 'مساحة تعلّمك' : 'YOUR LEARNING SPACE'}</span>
+              <h2>{lang === 'ar' ? `أهلاً ${authSession?.displayName || 'بك'}` : `Welcome${authSession?.displayName ? ` back, ${authSession.displayName}` : ' to SŌRA'}`}</h2>
+              <p>{lang === 'ar' ? 'واصل من حيث توقفت، ونظّم جلسة الدراسة التالية.' : 'Pick up where you left off and shape your next study session.'}</p>
+              <div className="row-wrap">
+                <button type="button" className="btn" onClick={() => setActiveTab(selectedBook ? 'reader' : 'library')}>
+                  {selectedBook ? (lang === 'ar' ? 'متابعة الدراسة' : 'Continue studying') : (lang === 'ar' ? 'أضف مادة دراسية' : 'Add study material')} <span aria-hidden="true">→</span>
+                </button>
+                <button type="button" className="btn secondary" onClick={() => setAiPanelOpen(true)}>{lang === 'ar' ? 'اسأل المعلّم الذكي' : 'Ask AI tutor'}</button>
+              </div>
+            </div>
+            <div className="dashboard-orbit" aria-hidden="true"><span>✦</span><i /><b /></div>
+          </div>
+          <div className="grid-2 dashboard-grid">
           <div className="card">
             <h3>{t(lang, 'navLibrary')}</h3>
             <p className="muted">
-              {workspace.books.length} books • {workspace.questions.length} questions • {workspace.flashcards.length} flashcards • {workspace.notes.length} notes
+              {lang === 'ar'
+                ? `الكتب ${workspace.books.length} • الأسئلة ${workspace.questions.length} • البطاقات ${workspace.flashcards.length} • الملاحظات ${workspace.notes.length}`
+                : `${workspace.books.length} books • ${workspace.questions.length} questions • ${workspace.flashcards.length} flashcards • ${workspace.notes.length} notes`}
             </p>
             {workspace.books.length === 0 ? (
               <p>{t(lang, 'noBooksEmpty')}</p>
@@ -932,8 +1001,9 @@ export default function App() {
           <div className="card">
             <h3>{t(lang, 'analyticsTitle')}</h3>
             <p className="muted">
-              {analyticsReport.overallProgressPercent}% overall • {analyticsReport.submittedExamsCount} exams •{' '}
-              {analyticsReport.totalRecordedFocusMinutes}m focus
+              {lang === 'ar'
+                ? `${analyticsReport.overallProgressPercent}% إنجاز • ${analyticsReport.submittedExamsCount} اختبارات • ${analyticsReport.totalRecordedFocusMinutes} دقيقة تركيز`
+                : `${analyticsReport.overallProgressPercent}% overall • ${analyticsReport.submittedExamsCount} exams • ${analyticsReport.totalRecordedFocusMinutes}m focus`}
             </p>
             <div className="row-wrap">
               <button type="button" className="btn" onClick={() => setActiveTab('analytics')}>
@@ -943,6 +1013,7 @@ export default function App() {
                 {t(lang, 'navLibrary')}
               </button>
             </div>
+          </div>
           </div>
         </section>
       )}
@@ -1495,23 +1566,31 @@ export default function App() {
 
       {activeTab === 'security' && (
         <section className="grid-2">
-          <div className="card">
+          <div className="card auth-card">
             <h3>{t(lang, 'authSectionTitle')}</h3>
             {!firebaseConfigured ? (
               <p className="muted">{t(lang, 'authNotConfigured')}</p>
             ) : !authSession ? (
               <>
-                <input value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder={t(lang, 'authEmail')} type="email" />
-                <input value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder={t(lang, 'authPassword')} type="password" />
-                <input value={authDisplayName} onChange={(e) => setAuthDisplayName(e.target.value)} placeholder={t(lang, 'authDisplayName')} />
-                <div className="row-wrap">
-                  <button type="button" className="btn" disabled={authBusy} onClick={() => handleAuthAction('signin')}>
-                    {t(lang, 'authSignIn')}
-                  </button>
-                  <button type="button" className="btn secondary" disabled={authBusy} onClick={() => handleAuthAction('signup')}>
-                    {t(lang, 'authSignUp')}
-                  </button>
-                </div>
+                <p className="muted">{lang === 'ar' ? 'احفظ تقدمك وواصل الدراسة على أجهزتك.' : 'Save your progress and continue learning across your devices.'}</p>
+                <GoogleSignInButton clientId={firebaseEnv.googleClientId ?? ''} lang={lang} disabled={authBusy} onCredential={(accessToken) => void handleGoogleCredential(accessToken)} onBusyChange={setAuthBusy} onError={setBanner} />
+                <div className="auth-divider"><span>{lang === 'ar' ? 'أو بالبريد الإلكتروني' : 'or continue with email'}</span></div>
+                <form className="auth-form" onSubmit={(event) => { event.preventDefault(); void handleAuthAction(authMode); }}>
+                  {authMode === 'signup' && <><label htmlFor="auth-display-name">{t(lang, 'authDisplayName')}</label><input id="auth-display-name" autoComplete="name" value={authDisplayName} onChange={(e) => setAuthDisplayName(e.target.value)} placeholder={t(lang, 'authDisplayName')} /></>}
+                  <label htmlFor="auth-email">{t(lang, 'authEmail')}</label>
+                  <input id="auth-email" autoComplete="email" required value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} placeholder="name@example.com" type="email" />
+                  <label htmlFor="auth-password">{t(lang, 'authPassword')}</label>
+                  <div className="password-field"><input id="auth-password" autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} required minLength={6} value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} placeholder={t(lang, 'authPassword')} type={showPassword ? 'text' : 'password'} /><button type="button" className="password-toggle" onClick={() => setShowPassword((shown) => !shown)} aria-label={showPassword ? (lang === 'ar' ? 'إخفاء كلمة المرور' : 'Hide password') : (lang === 'ar' ? 'إظهار كلمة المرور' : 'Show password')}>{showPassword ? (lang === 'ar' ? 'إخفاء' : 'Hide') : (lang === 'ar' ? 'إظهار' : 'Show')}</button></div>
+                  {authMode === 'signin' && <button type="button" className="text-action" disabled={!authEmail.trim()} onClick={() => void handlePasswordReset()}>{lang === 'ar' ? 'نسيت كلمة المرور؟' : 'Forgot password?'}</button>}
+                  <div className="row-wrap">
+                    <button type="submit" className="btn" disabled={authBusy}>
+                      {authBusy ? (lang === 'ar' ? 'جارٍ التحقق…' : 'Please wait…') : authMode === 'signin' ? t(lang, 'authSignIn') : t(lang, 'authSignUp')}
+                    </button>
+                    <button type="button" className="btn secondary" disabled={authBusy} onClick={() => setAuthMode((mode) => mode === 'signin' ? 'signup' : 'signin')}>
+                      {authMode === 'signin' ? (lang === 'ar' ? 'إنشاء حساب' : 'Create account') : (lang === 'ar' ? 'لديك حساب؟ دخول' : 'I have an account')}
+                    </button>
+                  </div>
+                </form>
               </>
             ) : (
               <>
@@ -1686,6 +1765,7 @@ export default function App() {
               <input
                 style={{ flex: 1 }}
                 type="password"
+                autoComplete="new-password"
                 value={geminiKeyInput}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -1737,6 +1817,7 @@ export default function App() {
           </div>
         </section>
       )}
+      </main>
 
       <ExportPreviewModal
         open={exportModalOpen}
