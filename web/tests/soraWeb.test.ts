@@ -24,6 +24,8 @@ import {
   pushSyncOperationToFirestore,
   refreshAuthSession,
   signInWithEmail,
+  signInWithGoogleAccessToken,
+  sendPasswordResetEmail,
   signUpWithEmail
 } from '../src/sync/firebaseBridge';
 import type { Flashcard, QuestionItem } from '../src/types/sora';
@@ -284,6 +286,10 @@ describe('SŌRA Web PWA', () => {
       if (url.includes('accounts:signInWithPassword')) {
         return new Response(JSON.stringify({ localId: 'uid_real', email: 's@edu.org', displayName: 'Student', idToken: 'id2', refreshToken: 'ref2', expiresIn: '3600' }), { status: 200 });
       }
+      if (url.includes('accounts:signInWithIdp')) {
+        return new Response(JSON.stringify({ localId: 'uid_real', email: 'google@edu.org', displayName: 'Google Student', idToken: 'google-firebase-token', refreshToken: 'google-refresh', expiresIn: '3600' }), { status: 200 });
+      }
+      if (url.includes('accounts:sendOobCode')) return new Response(JSON.stringify({ email: 's@edu.org' }), { status: 200 });
       if (url.includes('securetoken.googleapis.com')) {
         return new Response(JSON.stringify({ user_id: 'uid_real', id_token: 'id3', refresh_token: 'ref3', expires_in: '3600' }), { status: 200 });
       }
@@ -302,6 +308,21 @@ describe('SŌRA Web PWA', () => {
 
     const s2 = await signInWithEmail('s@edu.org', 'secret123', env, mockFetch);
     expect(s2.idToken).toBe('id2');
+
+    const privateFailureFetch: typeof fetch = async () => new Response(
+      JSON.stringify({ error: { message: 'INTERNAL_AUTH_FAILURE sensitive-upstream-detail' } }),
+      { status: 400 }
+    );
+    await expect(signInWithEmail('s@edu.org', 'wrong', env, privateFailureFetch))
+      .rejects.toThrow('Authentication failed. Please check your details and try again.');
+
+    const googleSession = await signInWithGoogleAccessToken('google-access-token', env, mockFetch);
+    expect(googleSession.email).toBe('google@edu.org');
+    expect(googleSession.idToken).toBe('google-firebase-token');
+    expect(calls.some((c) => c.url.includes('accounts:signInWithIdp') && c.body?.includes('providerId=google.com') && c.body.includes('access_token=google-access-token'))).toBe(true);
+
+    await sendPasswordResetEmail('s@edu.org', env, mockFetch);
+    expect(calls.some((c) => c.url.includes('accounts:sendOobCode') && c.body?.includes('PASSWORD_RESET'))).toBe(true);
 
     const refreshed = await refreshAuthSession(s2, env, mockFetch);
     expect(refreshed.idToken).toBe('id3');
