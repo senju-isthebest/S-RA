@@ -50,6 +50,9 @@ test("Unauthenticated user cannot read or write any SORA user data", async () =>
     unauthDb.collection("users").doc(ALICE_UID).collection("questions").get()
   );
   await assertFails(
+    unauthDb.collection("users").doc(ALICE_UID).collection("preferences").get()
+  );
+  await assertFails(
     unauthDb
       .collection("users")
       .doc(ALICE_UID)
@@ -514,6 +517,13 @@ test("Synced BookPageDoc and SyncedUserPreferences enforce ownership and block s
     })
   );
 
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("preferences").get()
+  );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("preferences").get()
+  );
+
   // Storing API keys in cloud preferences must be blocked
   await assertFails(
     aliceDb
@@ -734,6 +744,7 @@ test("Owner claim can list account profiles but cannot read private student subc
   await assertSucceeds(ownerDb.collection("users").get());
   await assertSucceeds(ownerDb.collection("users").doc(ALICE_UID).get());
   await assertFails(ownerDb.collection("users").doc(ALICE_UID).collection("notes").get());
+  await assertFails(ownerDb.collection("users").doc(ALICE_UID).collection("preferences").get());
   await assertFails(regularDb.collection("users").get());
   await assertFails(regularDb.collection("users").doc(ALICE_UID).get());
 });

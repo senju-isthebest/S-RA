@@ -73,6 +73,16 @@ function buildMinimalMultiPagePdf(pageTexts: string[]): Uint8Array {
   return enc.encode(pdf);
 }
 
+async function expectSyncError(promise: Promise<unknown>): Promise<FirebaseSyncError> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof FirebaseSyncError) return error;
+    throw error;
+  }
+  throw new Error('Expected the Firestore request to fail.');
+}
+
 function createMemoryStorage() {
   const m = new Map<string, string>();
   return {
@@ -275,11 +285,17 @@ describe('SŌRA Web PWA', () => {
       )
     ).rejects.toThrow(FirebaseSyncError);
 
-    const calls: Array<{ url: string; method: string; body?: string }> = [];
+    const calls: Array<{ url: string; method: string; body?: string; headers: Record<string, string> }> = [];
     const mockFetch: typeof fetch = async (input, init) => {
       const url = String(input);
       const method = init?.method ?? 'GET';
-      calls.push({ url, method, body: typeof init?.body === 'string' ? init.body : undefined });
+      const requestHeaders = new Headers(init?.headers);
+      calls.push({
+        url,
+        method,
+        body: typeof init?.body === 'string' ? init.body : undefined,
+        headers: Object.fromEntries(requestHeaders.entries())
+      });
       if (url.includes('accounts:signUp')) {
         return new Response(JSON.stringify({ localId: 'uid_real', email: 's@edu.org', idToken: 'id1', refreshToken: 'ref1', expiresIn: '3600' }), { status: 200 });
       }
@@ -293,7 +309,7 @@ describe('SŌRA Web PWA', () => {
       if (url.includes('securetoken.googleapis.com')) {
         return new Response(JSON.stringify({ user_id: 'uid_real', id_token: 'id3', refresh_token: 'ref3', expires_in: '3600' }), { status: 200 });
       }
-      if (url.includes('/documents/users/uid_real') && method === 'GET' && !url.includes('/books') && !url.includes('/notes') && !url.includes('/exams') && !url.includes('/preferences')) {
+      if (new URL(url).pathname === '/v1/projects/demo-proj/databases/db1/documents/users/uid_real' && method === 'GET') {
         return new Response('missing', { status: 404 });
       }
       if (url.includes(':commit')) {
@@ -336,9 +352,62 @@ describe('SŌRA Web PWA', () => {
 
     const pulled = await pullWorkspaceFromFirestore(refreshed, env, mockFetch);
     expect(pulled.books).toEqual([]);
+    const booksList = calls.find((call) =>
+      call.method === 'GET' && call.url.includes('/databases/db1/documents/users/uid_real/books?')
+    );
+    expect(booksList?.url).toBe(
+      'https://firestore.googleapis.com/v1/projects/demo-proj/databases/db1/documents/users/uid_real/books?pageSize=300'
+    );
+    expect(booksList?.headers.authorization).toBe('Bearer id3');
 
     const del = await deleteAllCloudUserData(refreshed, env, mockFetch);
     expect(del.ok).toBe(true);
+  });
+
+  it('classifies Firestore auth, rules, configuration and network failures without leaking response details', async () => {
+    const env = { apiKey: 'web-key', projectId: 'demo-proj', databaseId: 'db1' };
+    const session = {
+      uid: 'private_uid',
+      email: 'student@example.edu',
+      displayName: 'Student',
+      idToken: 'private-token',
+      refreshToken: 'private-refresh',
+      expiresAtMillis: Date.now() + 60_000
+    };
+    const withStatus = (status: number, error: { status: string; message: string }): typeof fetch => async () =>
+      new Response(JSON.stringify({ error }), { status, headers: { 'Content-Type': 'application/json' } });
+
+    const permissionError = await expectSyncError(pullWorkspaceFromFirestore(
+      session,
+      env,
+      withStatus(403, { status: 'PERMISSION_DENIED', message: 'private server detail' })
+    ));
+    expect(permissionError).toMatchObject({ code: 'PERMISSION_DENIED' });
+    expect(permissionError.message).toContain('users/{id}/books');
+    expect(permissionError.message).not.toContain('private_uid');
+    expect(permissionError.message).not.toContain('private server detail');
+
+    const authError = await expectSyncError(pullWorkspaceFromFirestore(
+      session,
+      env,
+      withStatus(401, { status: 'UNAUTHENTICATED', message: 'private token detail' })
+    ));
+    expect(authError.code).toBe('AUTHENTICATION_FAILED');
+    expect(authError.message).not.toContain('private token detail');
+
+    const configError = await expectSyncError(pullWorkspaceFromFirestore(
+      session,
+      env,
+      withStatus(404, { status: 'NOT_FOUND', message: 'database not found' })
+    ));
+    expect(configError.code).toBe('CONFIGURATION_MISMATCH');
+
+    const networkError = await expectSyncError(pullWorkspaceFromFirestore(session, env, async () => {
+      throw new TypeError('socket detail');
+    }));
+    expect(networkError.code).toBe('NETWORK_ERROR');
+    expect(networkError.message).not.toContain('socket detail');
+    expect(networkError.message).toContain('local data remains available');
   });
 
   it('enforces SSRF guards, header-only Gemini auth, privacy mode, safe math evaluator, and SM-2 schedule', async () => {

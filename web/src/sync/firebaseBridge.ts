@@ -21,6 +21,10 @@ export class FirebaseSyncError extends Error {
       | 'AUTH_REQUIRED'
       | 'TOKEN_EXPIRED'
       | 'REAUTH_REQUIRED'
+      | 'AUTHENTICATION_FAILED'
+      | 'PERMISSION_DENIED'
+      | 'CONFIGURATION_MISMATCH'
+      | 'NETWORK_ERROR'
       | 'HTTP_ERROR'
       | 'PARTIAL_DELETE_FAILED',
     message: string
@@ -322,6 +326,64 @@ function firestoreBaseUrl(cfg: FirebaseWebEnv): string {
   return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/${encodeURIComponent(cfg.databaseId)}/documents`;
 }
 
+function safeFirestorePath(path: string): string {
+  const segments = path.split('/');
+  if (segments[0] === 'users' && segments.length > 1) {
+    for (let index = 1; index < segments.length; index += 2) segments[index] = '{id}';
+  }
+  return segments.join('/');
+}
+
+async function firestoreFailure(res: Response, operation: string, path?: string): Promise<FirebaseSyncError> {
+  const payload = await res.clone().json().catch(() => ({})) as {
+    error?: { status?: string; message?: string };
+  };
+  const remoteStatus = payload.error?.status ?? '';
+  const remoteMessage = payload.error?.message?.toLowerCase() ?? '';
+  const context = path ? ` (${safeFirestorePath(path)})` : '';
+  const pointsToConfig =
+    res.status === 404 ||
+    remoteStatus === 'NOT_FOUND' ||
+    /project .*not found|database .*not found|database.*does not exist|firestore api.*(disabled|not been used)|serviceusage\.services\.use/.test(remoteMessage);
+
+  if (pointsToConfig) {
+    return new FirebaseSyncError(
+      'CONFIGURATION_MISMATCH',
+      `Firestore ${operation}${context} could not find the configured project/database or the Firestore API is unavailable. Check VITE_FIREBASE_PROJECT_ID and VITE_FIREBASE_DATABASE_ID. Local data remains available.`
+    );
+  }
+  if (res.status === 401 || remoteStatus === 'UNAUTHENTICATED') {
+    return new FirebaseSyncError(
+      'AUTHENTICATION_FAILED',
+      `Firestore rejected the Firebase session during ${operation}${context}. Sign in again to refresh the session. Local data remains available.`
+    );
+  }
+  if (res.status === 403 || remoteStatus === 'PERMISSION_DENIED') {
+    return new FirebaseSyncError(
+      'PERMISSION_DENIED',
+      `Firestore denied ${operation}${context}. Confirm the signed-in account owns this workspace and the deployed rules allow this collection. Local data remains available.`
+    );
+  }
+  return new FirebaseSyncError('HTTP_ERROR', `Firestore ${operation}${context} failed (HTTP ${res.status}). Local data remains available.`);
+}
+
+async function firestoreFetch(
+  fetchImpl: typeof fetch,
+  input: RequestInfo | URL,
+  init: RequestInit,
+  operation: string,
+  path?: string
+): Promise<Response> {
+  try {
+    return await fetchImpl(input, init);
+  } catch {
+    throw new FirebaseSyncError(
+      'NETWORK_ERROR',
+      `Unable to reach Firestore during ${operation}${path ? ` (${safeFirestorePath(path)})` : ''}. Check the connection; local data remains available.`
+    );
+  }
+}
+
 function sanitizeDocId(raw: string): string {
   const clean = raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
   return clean || `doc_${Date.now()}`;
@@ -358,11 +420,14 @@ async function commitUpsertWithServerTimestamps(
   if (createOnly) {
     // Only set createdAt when creating if doc does not exist, otherwise commit without overwriting createdAt:
     // Use currentDocument: { exists: false } first? No — simpler: check existence once with GET so we match Firestore rules' incoming().createdAt == existing().createdAt!
-    const existingRes = await fetchImpl(`${firestoreBaseUrl(cfg)}/${relDocPath}`, {
+    const existingRes = await firestoreFetch(fetchImpl, `${firestoreBaseUrl(cfg)}/${relDocPath}`, {
       method: 'GET',
       redirect: 'error',
       headers: { Authorization: `Bearer ${idToken}` }
-    });
+    }, 'read', relDocPath);
+    if (!existingRes.ok && existingRes.status !== 404) {
+      throw await firestoreFailure(existingRes, 'read', relDocPath);
+    }
     if (existingRes.ok) {
       // Document exists: omit createdAt transform so createdAt remains immutable
       write.updateTransforms = [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }];
@@ -370,7 +435,7 @@ async function commitUpsertWithServerTimestamps(
   }
 
   const commitUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/${encodeURIComponent(cfg.databaseId)}/documents:commit`;
-  const res = await fetchImpl(commitUrl, {
+  const res = await firestoreFetch(fetchImpl, commitUrl, {
     method: 'POST',
     redirect: 'error',
     headers: {
@@ -378,10 +443,9 @@ async function commitUpsertWithServerTimestamps(
       Authorization: `Bearer ${idToken}`
     },
     body: JSON.stringify({ writes: [write] })
-  });
+  }, 'write', relDocPath);
   if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new FirebaseSyncError('HTTP_ERROR', `Firestore sync HTTP ${res.status}: ${errText.slice(0, 180)}`);
+    throw await firestoreFailure(res, 'write', relDocPath);
   }
 }
 
@@ -391,13 +455,13 @@ async function deleteFirestoreDoc(
   relDocPath: string,
   fetchImpl: typeof fetch
 ): Promise<void> {
-  const res = await fetchImpl(`${firestoreBaseUrl(cfg)}/${relDocPath}`, {
+  const res = await firestoreFetch(fetchImpl, `${firestoreBaseUrl(cfg)}/${relDocPath}`, {
     method: 'DELETE',
     redirect: 'error',
     headers: { Authorization: `Bearer ${idToken}` }
-  });
+  }, 'delete', relDocPath);
   if (!res.ok && res.status !== 404) {
-    throw new FirebaseSyncError('HTTP_ERROR', `Firestore delete HTTP ${res.status}`);
+    throw await firestoreFailure(res, 'delete', relDocPath);
   }
 }
 
@@ -412,14 +476,13 @@ async function listCollectionDocs(
   do {
     const qs = new URLSearchParams({ pageSize: '300' });
     if (pageToken) qs.set('pageToken', pageToken);
-    const res = await fetchImpl(`${firestoreBaseUrl(cfg)}/${relColPath}?${qs.toString()}`, {
+    const res = await firestoreFetch(fetchImpl, `${firestoreBaseUrl(cfg)}/${relColPath}?${qs.toString()}`, {
       method: 'GET',
       redirect: 'error',
       headers: { Authorization: `Bearer ${idToken}` }
-    });
-    if (res.status === 404) break;
+    }, 'list', relColPath);
     if (!res.ok) {
-      throw new FirebaseSyncError('HTTP_ERROR', `Firestore list HTTP ${res.status}`);
+      throw await firestoreFailure(res, 'list', relColPath);
     }
     const json = (await res.json()) as {
       documents?: Array<{ name: string; fields?: Record<string, FsValue> }>;
@@ -441,12 +504,13 @@ export async function ensureUserProfile(
 ): Promise<void> {
   assertConfiguredAndAuthenticated(session, cfg);
   const relPath = `users/${encodeURIComponent(session.uid)}`;
-  const existing = await fetchImpl(`${firestoreBaseUrl(cfg)}/${relPath}`, {
+  const existing = await firestoreFetch(fetchImpl, `${firestoreBaseUrl(cfg)}/${relPath}`, {
     method: 'GET',
     redirect: 'error',
     headers: { Authorization: `Bearer ${session.idToken}` }
-  });
+  }, 'read', relPath);
   if (existing.ok) return;
+  if (existing.status !== 404) throw await firestoreFailure(existing, 'read', relPath);
 
   await commitUpsertWithServerTimestamps(
     cfg,

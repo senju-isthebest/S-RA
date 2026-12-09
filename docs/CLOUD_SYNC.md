@@ -4,7 +4,7 @@ This document covers the Task 2 cloud synchronization system built for SŌRA acr
 
 ## Overview
 
-SŌRA uses an **offline-first, deterministic synchronization model** backed by Firebase Authentication (Google Sign-In via Jetpack Credential Manager) and Cloud Firestore (`sora-db`). Every user's study artifacts reside under strict zero-trust ownership isolation:
+SŌRA uses an **offline-first, deterministic synchronization model** backed by Firebase Authentication (Google Sign-In via Jetpack Credential Manager) and Cloud Firestore (`ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041`, configured by `firebase.json` and the web/Android/Windows defaults). Every user's study artifacts reside under strict zero-trust ownership isolation:
 
 ```
 users/{uid}                   # Root user profile fields (userId, displayName, streaks, dailyGoal)
