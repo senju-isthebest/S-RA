@@ -22,3 +22,6 @@ node_modules/
 /windows/dist/
 /windows/release/
 *.tgz
+
+app/google-services.json
+artifacts/
