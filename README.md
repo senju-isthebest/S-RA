@@ -194,6 +194,24 @@ The Android project uses Firebase configuration through the Google Services Grad
 
 The root [`.env.example`](.env.example) documents the Android Gradle Secrets Plugin setup. Gemini access is integrated through Firebase AI Logic in the Android implementation.
 
+### Cloudflare Pages (Web)
+
+For the static web client, configure the Pages project with:
+
+- **Root directory:** `web`
+- **Build command:** `npm run build`
+- **Build output directory:** `dist`
+- **Production branch:** `main` (or the branch intentionally selected for release)
+
+Set the Firebase client configuration as Pages environment variables for both Production and Preview only when each environment should connect to that Firebase project:
+
+- `VITE_FIREBASE_API_KEY`
+- `VITE_FIREBASE_PROJECT_ID`
+- `VITE_FIREBASE_DATABASE_ID` — must match the actual database ID configured in `firebase.json`
+- `VITE_FIREBASE_GOOGLE_CLIENT_ID` — only if the web Google sign-in flow requires it
+
+These are build-time Vite variables. Changing them requires a new Pages build/deployment. Do not add Firebase Admin credentials, service-account JSON, private keys, or signing secrets to client-side Pages variables.
+
 ### Firebase and cloud sync
 
 Before enabling cloud sync:
