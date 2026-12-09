@@ -4,7 +4,7 @@ This document covers the Task 2 cloud synchronization system built for SŌRA acr
 
 ## Overview
 
-SŌRA uses an **offline-first, deterministic synchronization model** backed by Firebase Authentication (Google Sign-In via Jetpack Credential Manager) and Cloud Firestore (`sora-db`). Every user's study artifacts reside under strict zero-trust ownership isolation:
+SŌRA uses an **offline-first, deterministic synchronization model** backed by Firebase Authentication (Google Sign-In via Jetpack Credential Manager) and Cloud Firestore (`ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041`). Every user's study artifacts reside under strict zero-trust ownership isolation:
 
 ```
 users/{uid}                   # Root user profile fields (userId, displayName, streaks, dailyGoal)
@@ -45,3 +45,8 @@ users/{uid}                   # Root user profile fields (userId, displayName, s
 - **Highlights (`mergeHighlightsJson`)**: Per-page bullet deduplication merging annotations added offline across multiple devices.
 - **Preferences (`shouldApplyRemotePreferences`)**: Remote preferences override local settings only when `remote.clientUpdatedAtMillis > local.updatedAtMillis`.
 - **Page Hydration (`hydrateMissingBookPages`)**: Opening a synced book on a second device with empty local pages automatically restores `BookPageDoc`s from `users/{uid}/books/{bookId}/pages` into local storage.
+
+
+## Deployment configuration note
+
+The Firestore database ID is configured in the root `firebase.json`. Web and Windows example environment files use the same database ID as that Firebase CLI configuration. If you deploy to a different Firebase project, verify its actual database ID in the Firebase/Google Cloud console and update `firebase.json` and the client environment values together; do not assume a database named `(default)` or `sora-db` exists. The Firebase Web API key is a client configuration value, not an Admin/service-account credential. Never put service-account JSON or private keys in Vite environment variables.
