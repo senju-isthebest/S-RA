@@ -9,7 +9,8 @@ import type { RevisionPlanResult } from './ai/studyAssistant';
 import { AiAssistantPanel } from './components/AiAssistantPanel';
 import { AnalyticsSection } from './components/AnalyticsSection';
 import { OwnerDashboard } from './components/OwnerDashboard';
-import { LoginPage, PublicLandingPage, RouteMessage } from './components/PublicPages';
+import { LoginPage, RouteMessage } from './components/PublicPages';
+import { LandingPage } from './components/RestoredLandingPage';
 import { ExportPreviewModal } from './components/ExportPreviewModal';
 import { computeStudyAnalytics } from './engine/analyticsEngine';
 import type { ExportDocType } from './engine/pdfExporter';
@@ -929,7 +930,7 @@ export default function App() {
   };
 
   if (routeResolution.page === 'landing') {
-    return <PublicLandingPage lang={lang} onLanguageChange={setPublicLanguage} onNavigate={(path) => navigate(path)} />;
+    return <LandingPage lang={lang} onLangChange={setPublicLanguage} onNavigate={(path) => navigate(path)} isAuthed={Boolean(authSession)} />;
   }
 
   if (routeResolution.page === 'login') {
