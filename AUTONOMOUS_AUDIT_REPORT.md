@@ -121,3 +121,43 @@ No source/runtime code changes were made in this 2026-12-11 session; this sessio
 2. Confirm Cloudflare Pages production env vars for `sorahub.pages.dev` match Firebase project `gen-lang-client-0278283048` and named DB `ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041` (no secret values shared).
 3. Run Firestore rules emulator tests in an environment with Firebase CLI / Java: `npx firebase emulators:exec --only firestore "node --test firestore.test.js"`.
 4. If authenticated sync still fails, inspect deployed Firestore rules on the named DB and auth token/project alignment using owner credentials (without exposing secrets).
+## 2026-12-11 Real-device UI/functional continuation (blocked)
+
+### Environment / control constraints
+- ADB remained authorized for diagnostics (`cmyx5h4tbmr8yh8h`, Xiaomi 25080RABDG, Android 17).
+- ADB touch input injection is denied on this device (`adb shell input tap/swipe` -> `SecurityException: Injecting input events requires the caller ... to have the INJECT_EVENTS permission`), so remote UI navigation/clicking was not possible via ADB.
+- `scrcpy.exe` process is present/running on PC (`D:\OpenCode Tools\Android-Device-Testing\scrcpy\scrcpy.exe`), but no programmatic control channel was available from this shell session; RustDesk phone UI cannot be directly driven by terminal commands. Manual on-device interaction is required for UI flows.
+- No RustDesk/mobile-control service was installed or changed.
+
+### Safe test PDF prepared (no personal files used)
+- Created harmless self-authored test PDF locally: `SORA_QA_Test_Document.pdf` (988 bytes, SHA-256 `07CDA7848C5D9843242045A9DAB59629AE75D70A09304B53870FC9196A692757`, content: "SORA QA Test Document / Photosynthesis basics").
+- Copied to device Downloads for possible manual import: `/sdcard/Download/SORA_QA_Test_Document.pdf` (988 bytes, device timestamp 2026-12-11 14:30). No existing personal files were opened/modified/deleted.
+
+### Installed production app UI inspection (actual downloaded APK)
+- Relaunched installed production app (`com.aistudio.sora.kxmzqr/com.example.MainActivity`) and captured UI dump/screenshot.
+- Visible screen: SORA sign-in/landing screen with logo, EN/AR language controls, feature cards, and "Sign in with Google" button.
+- Blocking message shown in UI: **"Google Sign-In configuration missing: default_web_client_id not found"**.
+- Source evidence for this message: `app/src/main/res/values/strings.xml` (`auth_err_missing_client`) and `app/src/main/java/com/example/core/AuthHelper.kt` (`configuredGoogleWebClientId()` reads `default_web_client_id`; sign-in aborts with missing-client error when absent).
+- Logcat included package credential/config warnings (`App-specific configuration not found for packageName: com.aistudio.sora.kxmzqr ...`) and no crash. No credentials/tokens captured.
+
+### Requested functional tests status
+| Test | Result | Evidence |
+|---|---|---|
+| Open installed SORA app and inspect visible screens/navigation | PARTIAL PASS | Sign-in screen inspected via UI dump/screenshot; deeper navigation blocked by sign-in/config state |
+| Sign in with existing safe test account (no credentials in chat/logs) | BLOCKED | App reports missing `default_web_client_id`; no safe credentials available in environment; cannot proceed without manual owner action and valid app config |
+| Obtain harmless test PDF | PASS | Created self-authored `SORA_QA_Test_Document.pdf` (988 B, SHA-256 recorded) and placed on device Downloads |
+| Import PDF through real app UI/file picker | BLOCKED | Cannot navigate past sign-in due to missing Google sign-in config; ADB input injection denied; no terminal-controllable phone UI channel |
+| Verify extraction/pages/text readability | NOT TESTED | Blocked by import/sign-in |
+| Test summarization/flashcards/quiz/notes/study tools | NOT TESTED | Blocked by sign-in/import |
+| Persistence after reopen | NOT TESTED | No document imported |
+| Cloud sync write/read/restart verification | BLOCKED | No authenticated session; unsafe to touch real cloud data; app sign-in config missing |
+| Export/download created test content | NOT TESTED | No test content created in app |
+| Logs inspected (sanitized) | PASS | logcat reviewed for package/auth/crash signals; no secrets recorded |
+
+### Root-cause evidence (current blocker)
+- **Confirmed app-side blocker for this installed production build:** missing `default_web_client_id` resource prevents Google sign-in (`AuthHelper.kt` returns missing-client error). This blocks all authenticated in-app flows (import/study/sync) in this build state.
+- **Not confirmed as Firestore 403 cause.** Firestore 403 was not reproduced because authenticated cloud sync could not be reached.
+- Prior 403 hypothesis remains unproven: web/prod config DB mismatch was plausible and fixed in source example; live prod web JS contains expected named DB/project and not `sora-db`.
+
+### Production readiness (updated)
+**Not ready for full authenticated mobile QA sign-off (blocked).** Production APK install/launch and unauthenticated sign-in screen pass, but Google sign-in is blocked in the installed production build by missing `default_web_client_id`, preventing PDF import, study features, and cloud sync verification on device.
