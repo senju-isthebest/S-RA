@@ -1,66 +1,123 @@
 # AUTONOMOUS_AUDIT_REPORT
 
-Date: 2026-12-10
+Date: 2026-12-11
 Repository: `senju-isthebest/S-RA`
 Worktree (only workspace modified): `D:\downloads\S-RA-main\S-RA-main\.sora-git-worktree`
-Base folder: `D:\downloads\S-RA-main\S-RA-main` (not modified; left with pre-existing untracked contents)
+Base folder: `D:\downloads\S-RA-main\S-RA-main` (not modified)
 
 ## Scope / constraints honored
 - No secrets, tokens, keys, keystores, passwords, or private credentials added to git, logs, or this report.
-- No destructive production/data operations run. No Firebase rules deployed. No Cloudflare deployment triggered.
+- No destructive production/data operations run. No Firebase rules deployed. No Cloudflare deployment triggered. No production config changed.
 - No Android identity/signing/Firebase/Electron security weakened. No unrelated dependency/Gradle/SDK upgrades.
-- Existing unrelated/untracked files were not committed (`app/google-services.json`, `artifacts/`).
+- No real user data deleted/modified. No unrelated personal phone data accessed.
+- Existing unrelated/untracked files were not committed (`app/google-services.json`, `artifacts/` remain untracked outside this report's scope).
+
+## Executive summary
+- **Conditionally ready (tested scope).** The production website (`https://sorahub.pages.dev`) is reachable, serves the SORA SPA, and its published download manifest points to the expected v1.0.0 Android APK asset. The exact production APK artifact (same URL/hash as manifest) was downloaded on a real Android device, verified, installed, launched, and showed no crash in unauthenticated smoke tests.
+- **Not fully verified:** real authenticated Google sign-in, real Firestore cloud sync read/write on production, Cloudflare dashboard/deployment metadata (no auth), Firestore emulator rules execution (Firebase CLI unavailable), and full in-app UI flows requiring touch input (ADB input injection denied on device).
+- The previously reported `Firestore list HTTP 403` remains **unreproduced/unconfirmed** in this session (no safe authenticated production credentials/test account used). The earlier named-DB config mismatch in `web/.env.example` is fixed in source; the live production JS bundle already contains the expected named DB/project ID and does not contain `sora-db`.
 
 ## Branch / baseline
-- Starting branch in worktree: `codex/public-landing-auth` @ `2af22c2` (tracked to `origin/codex/public-landing-auth`).
-- Repair branch created: `codex/audit-firestore-sync-repair` (from `codex/public-landing-auth`).
-- `main` points to `5515f13` (older). `origin/codex/sora-ai-studio-reconcile` contains release/download-manifest work (`9e1755f`) not in this branch; not used as base because it is behind current web/auth/sync code.
+- Worktree branch: `codex/audit-firestore-sync-repair` tracking `origin/codex/audit-firestore-sync-repair`.
+- HEAD before this report update: `af7a133 fix(web): align Firestore database config with named SORA DB`.
+- Prior commits on branch: `af7a133`, `2af22c2`, `1f74d67`, `5515f13`.
+- Worktree was clean before this report update.
 
-## Audit findings (evidence)
+## Confirmed root causes (evidence-backed)
+1. **Web env example Firestore DB mismatch (source/config example only; fixed).**
+   - Evidence: `firebase.json` targets named DB `ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041`; Android resource uses same named DB (`app/src/main/res/values/firebase_applet_config.xml`); `web/src/sync/firebaseBridge.ts` defaults to same named DB when env unset.
+   - Before fix: `web/.env.example` had `VITE_FIREBASE_DATABASE_ID=sora-db`.
+   - Fix in `af7a133`: changed to `ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041` and added `web/tests/firebaseEnv.test.ts`.
 
-### 1) Firestore named-database config mismatch (plausible cause of reported 403)
-- Symptom reported: `Signed in; cloud sync is unavailable: Firestore list HTTP 403`.
-- Firestore rules deploy target (`firebase.json`): named database `ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041` (rules file `firestore.rules`).
-- Android client uses named database resource `firestore_database_id = ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041` (`app/src/main/res/values/firebase_applet_config.xml`, referenced by `SoraApp.kt` / `SoraRepository.kt`).
-- Web bridge default (`web/src/sync/firebaseBridge.ts`) already falls back to the same named DB when `VITE_FIREBASE_DATABASE_ID` is unset.
-- **Mismatch found:** `web/.env.example` set `VITE_FIREBASE_DATABASE_ID=sora-db` (wrong DB name). A deployment/dev environment copied from this example would send Firestore REST requests to `/databases/sora-db/...` while rules are configured/deployed for the named DB, producing permission/config failures (403/permission denied) for owner list/get operations.
-- Web sync path affected: `pullWorkspaceFromFirestore` lists `users/{uid}/books|notes|exams|preferences` (`web/src/sync/firebaseBridge.ts`), surfaced by `web/src/App.tsx` as “Signed in; cloud sync is unavailable: …”.
+## Hypotheses (not proven)
+- The reported production `Signed in; cloud sync is unavailable: Firestore list HTTP 403` may have been caused by a deployed environment using the wrong Firestore database ID (`sora-db`) or other env mismatch. This is plausible but **not confirmed** because deployed Cloudflare env values and live authenticated sync were not inspected/exercised.
+- Other possible causes (unverified): Firestore rules not deployed to the named DB for the active project, Firebase project/auth audience mismatch in deployed env, signed-in UID/path mismatch, or missing owner/auth state. No evidence gathered to confirm/deny.
 
-### 2) Firestore rules coverage (owner-only)
-- `firestore.rules` enforces owner-only access (`isOwner(userId)`) for list/get/create/update/delete on required user subcollections including `books` (and `pages`/`chapters`/`glossary`), `notes`, `exams`, and `preferences`. No public read/write. Default deny remains.
-- Owner-claim read/list exceptions are limited to the user profile document as coded (`users/{userId}` get/list for owner claim) and do not grant access to nested student content subcollections.
-- `firebase.json` maps rules to the named DB only; it does not target `(default)`.
+## Changes made
+- `web/.env.example` - corrected Firestore DB ID to named SORA DB.
+- `web/tests/firebaseEnv.test.ts` - regression test for default named DB.
+- `AUTONOMOUS_AUDIT_REPORT.md` - audit evidence/report.
 
-### 3) Sync error handling
-- Current branch already maps Firestore REST 401/403/404/network errors to safe `FirebaseSyncError` codes/messages without leaking upstream/private details (covered by `web/tests/firebaseBridge.test.ts`). The older `origin/codex/sora-ai-studio-reconcile` version exposed raw `Firestore list HTTP ...` messages; this branch is newer.
+No source/runtime code changes were made in this 2026-12-11 session; this session performed validation and report update.
 
-### 4) Unverified / environment-blocked
-- Could not verify live Firebase project/Firestore console state, deployed rules on the named DB, or real Google sign-in/cloud sync E2E (no Firebase/Google/Cloudflare credentials or live env in this session; no `.env.local` present).
-- Firestore emulator rules tests (`firestore.test.js`) were **not executed**: Firebase CLI not installed in environment (`npx firebase --version` failed; no `firebase` binary). CI workflow includes Firestore emulator rules test job.
-- Cloudflare Pages deployment config/auth not available; no deploy attempted.
-- Android runtime install/launch not verified (no device/emulator). Gradle/Android builds not re-run in this audit pass (previous session recorded passing unit/release builds; not re-verified now).
-- Windows/macOS signing/notarization/runtime smoke not verified in this audit pass.
+## Production website (live checks)
+- URL tested: `https://sorahub.pages.dev` (HTTP 200).
+- SPA routes checked: `/` (200), `/login` (200), `/app` (200) all returned SORA app shell (`<title>SORA - AI Learning Platform</title>`, root div present).
+- Live asset observed: `/assets/index-C2xtkdyu.js` (HTTP 200).
+- Live JS string checks (evidence): contains `ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041` = PRESENT; contains `gen-lang-client-0278283048` = PRESENT; contains `sora-db` = ABSENT.
+- `https://sorahub.pages.dev/releases/latest.json` (HTTP 200) reports Android artifact `app-release.apk`, URL `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.0/app-release.apk`, size 7027954 bytes, SHA-256 `F6D7D569A2BAB1A3DD1D99463C732F18C4E0ECC642AF8B4DA644B3DEC0877869`.
+- Older site `https://s-ra.pages.dev` also returned 200 with similar title during probe; it was **not modified** and not used for APK testing. Production validation used `sorahub.pages.dev` only.
+- Blocked/unverified: Cloudflare Pages dashboard settings/deployment metadata (no auth), full browser-click E2E on desktop/mobile browser automation beyond HTTP/UI evidence, authenticated web login/sync on production.
 
-## Repairs applied (safe, evidence-based)
-1. `web/.env.example`: corrected `VITE_FIREBASE_DATABASE_ID` from `sora-db` to `ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041` to match `firebase.json`, web default, Android named DB resource, and docs.
-2. `web/tests/firebaseEnv.test.ts`: added a small unit test asserting `readFirebaseWebEnv()` defaults to the named SORA Firestore DB when env vars are unset.
+## Actual website APK download (real device)
+- Device: Xiaomi 25080RABDG (model), manufacturer Xiaomi, device codename `lapis`, Android 17 (SDK 37), build fingerprint `Redmi/lapis_global/lapis:17/CP2A.260605.016/OS4.0.11.0.XPPMIXM:user/release-keys`.
+- ADB: `D:\OpenCode Tools\Android-Device-Testing\platform-tools\adb.exe` (version 1.0.41 / 37.0.3-16887417), device `cmyx5h4tbmr8yh8h` authorized.
+- Website flow performed on phone: opened `https://sorahub.pages.dev/#downloads` in Chrome via ADB intent (page loaded; UI dump confirmed `sorahub.pages.dev/#downloads`). Direct DOM tap via ADB input was blocked by device (`INJECT_EVENTS` permission denied). The exact configured download URL from the production manifest/site target (`https://github.com/senju-isthebest/S-RA/releases/download/v1.0.0/app-release.apk`) was opened on the phone's Chrome. Chrome displayed "File might be harmful / Download anyway"; user manually confirmed "Download anyway".
+- Download result (phone): `/sdcard/Download/app-release.apk` (7027954 bytes, 2026-12-11 14:07 device time).
+- Pulled copy (for verification only, not installed as substitute): `C:\Users\owais\AppData\Local\Temp\opencode\sora-production-apk-test\app-release.apk`.
+- Hash/size: SHA-256 `F6D7D569A2BAB1A3DD1D99463C732F18C4E0ECC642AF8B4DA644B3DEC0877869`, 7027954 bytes. Matches production manifest and GitHub release asset headers (HEAD content-length 7027954, `application/vnd.android.package-archive`).
+- APK validity: ZIP magic `PK` = true. `aapt2 dump badging` confirms Android APK package.
 
-No Firestore rules/schema/auth model changes were made (none evidenced as required beyond config alignment). No secrets committed.
+## Production APK installation (exact downloaded file)
+- Installed artifact: the same downloaded `app-release.apk` pulled from phone download location.
+- Install command result: `adb install -r -d ... Success`.
+- Package: `com.aistudio.sora.kxmzqr`.
+- Version: `versionName=1.0`, `versionCode=1`, minSdk 24, targetSdk 36, compileSdk 36.
+- Signature (apksigner): verified. v2 APK signature scheme true; v1/v3/v3.1/v4 false as reported. 1 signer: `CN=SORA Release, OU=SORA Mobile, O=SORA, C=US` (certificate digests recorded by apksigner; no private material exposed).
+- Device package state: firstInstallTime/lastUpdateTime 2026-12-11 14:13:24 (device local), installerPackageName null (ADB install). No signature/install compatibility error reported.
 
-## Verification run (this session)
-- `web`: `npm test -- --reporter=dot` — PASS (4 files, 26 tests). Includes existing `firebaseBridge` sync/error-mapping tests and new env-default test.
-- `web`: `npm run typecheck` — PASS.
-- `web`: `npm run build` — PASS (Vite build succeeded; existing chunk-size warning only).
-- Firestore emulator rules tests — NOT RUN (Firebase CLI unavailable).
-- Android/Windows/Cloudflare runtime/deploy checks — NOT RUN (see blocked/unverified).
+## Real-device tests (pass/fail/blocked)
+| Test | Result | Evidence |
+|---|---|---|
+| ADB device detection/authorization | PASS | `adb devices -l` shows `cmyx5h4tbmr8yh8h device ... model:25080RABDG` |
+| Production website reachable | PASS | `https://sorahub.pages.dev` HTTP 200 |
+| Production manifest/download URL | PASS | `/releases/latest.json` points to v1.0.0 GitHub APK asset with matching hash/size |
+| Phone opened production downloads page | PASS | Chrome opened `sorahub.pages.dev/#downloads`; UI dump contained page URL |
+| Phone downloaded APK via configured production URL | PASS (manual confirm) | User tapped "Download anyway" on Chrome warning; file appeared in `/sdcard/Download/app-release.apk` |
+| Downloaded APK hash/size/integrity | PASS | SHA-256/size match manifest; PK/APK valid; apksigner verified |
+| Install exact downloaded APK | PASS | `adb install -r -d` Success |
+| Cold launch | PASS | `am start -W` LaunchState COLD, TotalTime 629ms, activity resumed |
+| Sign-in screen/UI render | PASS (visual smoke) | UI dump/screenshot showed SORA sign-in screen, Google sign-in button, EN/AR language controls |
+| Crash check after launch | PASS (no crash observed) | No FATAL EXCEPTION/AndroidRuntime for package in logcat; process alive |
+| Background/foreground/resume | PASS (limited) | Home then relaunch returned to resumed MainActivity |
+| Permissions review | PASS (limited) | Only network/biometric/local-network permissions requested; expected ones granted |
+| Authenticated Google sign-in | BLOCKED | Requires manual user credentials/interaction; not performed |
+| Firestore sync read/write on real account | BLOCKED | Requires authenticated safe test account and would touch cloud data; not performed |
+| Full in-app UI navigation by automation | BLOCKED | Device denies ADB input injection (`INJECT_EVENTS`); no scrcpy remote-control validation completed |
+| Firestore rules emulator tests | BLOCKED | Firebase CLI/emulator not installed in environment |
+| Cloudflare dashboard config/deploy metadata | BLOCKED | No Cloudflare auth |
 
-## Files changed
-- `web/.env.example` (config example fix)
-- `web/tests/firebaseEnv.test.ts` (new test)
+## Firebase and Firestore
+- Source/config alignment observed: `firebase.json` named DB `ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041`; Android resource same; web default same; `web/.env.example` fixed to same; live production JS contains same named DB and project `gen-lang-client-0278283048`, and not `sora-db`.
+- Rules review (static): `firestore.rules` default deny; owner-only list/get/create/update/delete for user subcollections including `books/pages/chapters/glossary`, `notes`, `exams`, `preferences`; owner-claim profile read/list exception limited to user profile doc as coded.
+- Runtime auth/sync: not verified with real sign-in. No 403 reproduced in this unauthenticated session.
 
-## Recommended next safe actions (not performed)
-1. Confirm the deployed web/Cloudflare environment sets `VITE_FIREBASE_DATABASE_ID=ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041` (or the intended named DB) and same Firebase project/api key as the Android app.
-2. Deploy `firestore.rules` to the named database in `firebase.json` using authenticated Firebase CLI (`firebase deploy --only firestore:rules --project <project-id>`), only after owner confirmation.
-3. Run Firestore emulator rules tests locally/CI: `npx firebase emulators:exec --only firestore "node --test firestore.test.js"`.
-4. Perform real signed-in E2E on web: sign in, confirm pull/push/list for books/notes/exams/preferences succeeds against named DB; verify no 403.
-5. If 403 persists after env/rules alignment, inspect Firebase Auth token audience/project mismatch and Cloudflare/hosting env vars (no secret values in logs).
+## Security review
+- No secrets committed or exposed. No tokens printed.
+- No Firestore rules weakened. No production deploy/rules publish performed.
+- Downloaded APK signature verified (v2) and hash matched official manifest.
+- Android permissions are limited (network/biometric/local network); no SMS/contacts/storage/media/location overreach observed in dumpsys.
+- Residual risk: production cloud sync/auth still unverified on real account; Chrome reported "File might be harmful" during download (expected for externally downloaded APK / user-confirmed).
+
+## Test results (commands/outcomes)
+- `web` tests/typecheck/build: previously passed in this repair line (see `af7a133` session; 4 files/26 tests, typecheck pass, build pass with chunk-size warning). Not rerun in this report-only session.
+- ADB/device: `adb version` OK; `adb devices -l` showed authorized device; device props read OK.
+- Web probes: PowerShell `Invoke-WebRequest` to `sorahub.pages.dev`, `/login`, `/app`, `/releases/latest.json`, and JS asset -> HTTP 200.
+- APK verification: `Get-FileHash` SHA-256 matched; `aapt2 dump badging` OK; `apksigner verify --print-certs --verbose` -> Verifies.
+- Install/launch: `adb install -r -d` -> Success; `adb shell am start -W` -> COLD launch Success; `dumpsys package`/`dumpsys activity`/`logcat` checks completed.
+
+## Remaining blockers
+- Manual Google sign-in and safe authenticated Firestore sync test on production.
+- ADB touch input injection denied on this Xiaomi device; full UI flow automation blocked without alternative control method.
+- Cloudflare dashboard/deploy metadata requires authenticated access.
+- Firebase CLI/emulator unavailable locally for `firestore.test.js` rules test.
+- Cannot prove/disprove production 403 without reproducing on authenticated production environment.
+
+## Production readiness
+**Conditionally ready (tested scope only).** Not declared fully production-ready because authenticated cloud sync, full UI interaction, and Cloudflare/Firebase deployment metadata were not fully verified.
+
+## Recommended next owner action
+1. On the connected phone, manually sign in with a safe test account in the installed SORA app and confirm cloud sync (books/notes/exams/preferences) succeeds; if 403 appears, capture sanitized on-screen error and timestamp.
+2. Confirm Cloudflare Pages production env vars for `sorahub.pages.dev` match Firebase project `gen-lang-client-0278283048` and named DB `ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041` (no secret values shared).
+3. Run Firestore rules emulator tests in an environment with Firebase CLI / Java: `npx firebase emulators:exec --only firestore "node --test firestore.test.js"`.
+4. If authenticated sync still fails, inspect deployed Firestore rules on the named DB and auth token/project alignment using owner credentials (without exposing secrets).
