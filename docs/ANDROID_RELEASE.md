@@ -35,16 +35,40 @@ This document summarizes the Android release configuration (Task 7) and the manu
 - **Data Portability**:
   - Users can export their full workspace as non-secret JSON via `ExportManager.shareJsonExport`.
 
-## Building Signed Release Artifacts (On Local Machine / CI)
+## Firebase Google Services (required for Release)
+
+Release builds **must not** be produced without Firebase configuration. Missing config breaks Google Sign-In because the Google Services Gradle plugin generates `default_web_client_id`.
+
+- **Required file (local only, gitignored):** `app/google-services.json`
+- **Required package name in JSON:** `com.aistudio.sora.kxmzqr`
+- **Required OAuth client:** Web OAuth client (`client_type: 3`) so `default_web_client_id` is generated.
+- **Fail-closed build guard:** `app/build.gradle.kts` fails Release task requests when `app/google-services.json` is missing and verifies generated `default_web_client_id` after `processReleaseGoogleServices`.
+- **Do not disable the guard** (`googleServices.missing.passthrough` must not be re-enabled).
+
+### GitHub Actions secret (manual repo configuration)
+
+Configure this repository secret in **Settings > Secrets and variables > Actions**:
+
+- **Secret name:** `SORA_ANDROID_GOOGLE_SERVICES_JSON`
+- **Secret value:** the full contents of the Firebase Android `app/google-services.json` for package `com.aistudio.sora.kxmzqr` (JSON). Do **not** paste it into issues/chat/logs and do **not** commit the file.
+
+CI writes the secret to `app/google-services.json` only for the Android job, validates package/OAuth client type 3, runs `:app:processReleaseGoogleServices :app:verifyReleaseGoogleServicesResources`, and deletes the file with `if: always()` cleanup.
+
+### Local Release build (signed, existing upload key)
+
+Provide the existing release signing environment variables and the local gitignored `app/google-services.json`:
 
 ```bash
-export KEYSTORE_PATH=/path/to/upload-keystore.jks
+export KEYSTORE_PATH=/path/to/existing-upload-keystore.jks
 export STORE_PASSWORD=***
 export KEY_PASSWORD=***
 
-gradle :app:bundleRelease   # Generates signed .aab for Google Play Console
-gradle :app:assembleRelease # Generates signed release .apk for sideload verification
+gradle :app:verifyReleaseGoogleServicesResources :app:bundleRelease --no-daemon
+# or
+gradle :app:verifyReleaseGoogleServicesResources :app:assembleRelease --no-daemon
 ```
+
+The build fails if `app/google-services.json` is missing/invalid, package mismatches, Web OAuth client is missing, or generated `default_web_client_id` is absent.
 
 ## Remaining Manual Hardware Verification
 

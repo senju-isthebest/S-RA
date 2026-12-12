@@ -122,11 +122,13 @@ The debug APK is generated under:
 app/build/outputs/apk/debug/
 ```
 
-For a signed release, configure the signing environment variables described in [`docs/ANDROID_RELEASE.md`](docs/ANDROID_RELEASE.md), then run:
+For a signed release, place your local gitignored `app/google-services.json` (required for Firebase Google Sign-In resource generation), configure the signing environment variables described in [`docs/ANDROID_RELEASE.md`](docs/ANDROID_RELEASE.md), then run:
 
 ```bash
-gradle :app:assembleRelease
+gradle :app:verifyReleaseGoogleServicesResources :app:assembleRelease --no-daemon
 ```
+
+> Release builds fail closed if `app/google-services.json` is missing/invalid, the package does not match `com.aistudio.sora.kxmzqr`, the required Web OAuth client (`client_type: 3`) is missing, or `default_web_client_id` is not generated. CI uses the `SORA_ANDROID_GOOGLE_SERVICES_JSON` GitHub Actions secret to stage/validate the file temporarily (never committed).
 
 The Android application uses:
 
