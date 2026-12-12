@@ -31,16 +31,34 @@
 
 ## Local Verification Commands
 
+> This worktree does not include a Gradle wrapper (`gradlew`/`gradlew.bat`). Use an installed Gradle 9.x + JDK 21 (the project was verified with Gradle 9.3.1 / JDK 21 / AGP 9.1.1), or add a wrapper only if it matches the project's Gradle/AGP versions.
+
 ```bash
 # Android unit, integration & Robolectric UI tests
 gradle :app:testDebugUnitTest --no-daemon
 
-# Android debug APK
-gradle assembleDebug
+# Android debug APK (requires Android SDK configured; debug keystore may be generated locally)
+gradle :app:assembleDebug --no-daemon
+
+# Release Google Services verification (requires app/google-services.json locally; file is gitignored)
+gradle :app:verifyReleaseGoogleServicesResources --no-daemon
+
+# Signed release APK (requires existing upload keystore env vars + local app/google-services.json)
+# KEYSTORE_PATH / STORE_PASSWORD / KEY_PASSWORD must be set in the environment (do not commit secrets)
+gradle :app:verifyReleaseGoogleServicesResources :app:assembleRelease --no-daemon
 
 # Web / PWA checks
+npm --prefix web ci
 npm --prefix web run typecheck && npm --prefix web test && npm --prefix web run build
 
 # Windows Desktop checks
+npm --prefix windows ci --ignore-scripts
 npm --prefix windows run typecheck && npm --prefix windows test
 ```
+
+## Firebase / Google Sign-In Build Notes (Android)
+
+- `app/google-services.json` is **required for Release** builds and is intentionally **gitignored** (never commit it).
+- Release builds fail closed when the file is missing/invalid, when the package does not match `com.aistudio.sora.kxmzqr`, when the required Web OAuth client (`client_type: 3`) is missing, or when `default_web_client_id` is not generated.
+- GitHub Actions uses repository secret `SORA_ANDROID_GOOGLE_SERVICES_JSON` to create the file temporarily during the Android job, validates it, verifies Release Google Services resource generation, then deletes it.
+- See [`docs/ANDROID_RELEASE.md`](docs/ANDROID_RELEASE.md) for the full release/signing checklist.
