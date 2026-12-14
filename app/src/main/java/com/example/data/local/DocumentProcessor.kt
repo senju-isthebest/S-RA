@@ -121,18 +121,26 @@ class DocumentProcessor(
         return try {
             val buffer = ByteArray(16 * 1024)
             var total = 0L
+            var exceededLimit = false
             FileOutputStream(tmp).use { output ->
                 while (true) {
                     val read = input.read(buffer)
                     if (read <= 0) break
                     total += read
                     if (total > maxBytes) {
-                        output.flush()
-                        tmp.delete()
-                        return false
+                        exceededLimit = true
+                        break
                     }
                     output.write(buffer, 0, read)
                 }
+                output.flush()
+            }
+            if (exceededLimit) {
+                tmp.delete()
+                if (tmp.exists()) {
+                    tmp.deleteOnExit()
+                }
+                return false
             }
             if (destFile.exists()) destFile.delete()
             if (!tmp.renameTo(destFile)) {
@@ -141,7 +149,9 @@ class DocumentProcessor(
             }
             true
         } catch (e: Exception) {
-            tmp.delete()
+            if (tmp.exists()) {
+                tmp.delete()
+            }
             throw e
         }
     }

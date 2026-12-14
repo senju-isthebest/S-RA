@@ -90,7 +90,123 @@ secrets {
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
 
-googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
+val googleServicesJson = layout.projectDirectory.file("google-services.json").asFile
+val isReleaseTaskRequested =
+  gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+
+// Fail fast for Release builds: missing Firebase config would otherwise produce a broken
+// APK/AAB without generated default_web_client_id (Google Sign-In). Never commit the JSON.
+if (isReleaseTaskRequested && !googleServicesJson.exists()) {
+  throw GradleException(
+    "Missing app/google-services.json for a Release build. " +
+      "Provide the Firebase Android config via the secure CI secret (SORA_ANDROID_GOOGLE_SERVICES_JSON) " +
+      "or place it locally at app/google-services.json (gitignored). " +
+      "Refusing to build Release without generated Google Sign-In resources."
+  )
+}
+
+googleServices {
+  missingGoogleServicesStrategy =
+    if (isReleaseTaskRequested) {
+      MissingGoogleServicesStrategy.ERROR
+    } else {
+      // Debug/local dev may run without Firebase config, but Release must never pass silently.
+      MissingGoogleServicesStrategy.WARN
+    }
+}
+
+// When Firebase config is intentionally absent for local debug-only work, disable Google Services
+// tasks so debug can still compile; Release is already fail-closed above.
+if (!googleServicesJson.exists() && !isReleaseTaskRequested) {
+  tasks.matching { it.name.contains("GoogleServices") }.configureEach {
+    enabled = false
+  }
+  logger.lifecycle("app/google-services.json not found; disabling Google Services tasks for non-Release tasks.")
+}
+
+val expectedApplicationId = android.defaultConfig.applicationId ?: "com.aistudio.sora.kxmzqr"
+val googleServicesJsonPath = googleServicesJson.absolutePath
+val releaseValuesXmlPath =
+  layout.buildDirectory
+    .file("generated/res/processReleaseGoogleServices/values/values.xml")
+    .get()
+    .asFile
+    .absolutePath
+
+val verifyReleaseGoogleServicesResources =
+  tasks.register("verifyReleaseGoogleServicesResources") {
+    group = "verification"
+    description =
+      "Verifies Firebase Google Services config and generated default_web_client_id for Release builds."
+    val applicationIdValue = expectedApplicationId
+    val googleServicesPathValue = googleServicesJsonPath
+    val releaseValuesPathValue = releaseValuesXmlPath
+    inputs.property("applicationId", applicationIdValue)
+    inputs.property("googleServicesJsonPath", googleServicesPathValue)
+    inputs.property("releaseValuesXmlPath", releaseValuesPathValue)
+    // Intentionally no file input for generated values XML: this task validates it exists/non-empty.
+    doLast {
+      val googleServicesFile = File(googleServicesPathValue)
+      if (!googleServicesFile.exists()) {
+        throw GradleException("Missing app/google-services.json; cannot verify Release Google Sign-In config.")
+      }
+
+      val json = groovy.json.JsonSlurper().parseText(googleServicesFile.readText()) as Map<*, *>
+      val projectInfo = json["project_info"] as? Map<*, *>
+      val clients = json["client"] as? List<*> ?: emptyList<Any?>()
+      val matchingClient =
+        clients
+          .mapNotNull { it as? Map<*, *> }
+          .firstOrNull {
+            ((it["client_info"] as? Map<*, *>)?.get("android_client_info") as? Map<*, *>)
+              ?.get("package_name") == applicationIdValue
+          }
+          ?: throw GradleException(
+            "google-services.json does not contain a client for package $applicationIdValue."
+          )
+
+      val oauthClients = matchingClient["oauth_client"] as? List<*> ?: emptyList<Any?>()
+      val hasWebOAuthClient = oauthClients.mapNotNull { it as? Map<*, *> }.any { it["client_type"] == 3 }
+      if (!hasWebOAuthClient) {
+        throw GradleException(
+          "google-services.json is missing a Web OAuth client (client_type 3) required for Firebase Google Sign-In."
+        )
+      }
+
+      val valuesXml = File(releaseValuesPathValue)
+      if (!valuesXml.exists()) {
+        throw GradleException("Missing generated Google Services resource file: ${valuesXml.path}")
+      }
+      val valuesContent = valuesXml.readText()
+      val webClientId =
+        Regex("<string name=\\\"default_web_client_id\\\"[^>]*>([^<]+)</string>")
+          .find(valuesContent)
+          ?.groupValues
+          ?.getOrNull(1)
+          ?.trim()
+      if (webClientId.isNullOrEmpty()) {
+        throw GradleException("Generated Release resources are missing non-empty default_web_client_id.")
+      }
+      if (webClientId.contains("REPLACE", ignoreCase = true)) {
+        throw GradleException("Generated default_web_client_id appears to be a placeholder.")
+      }
+
+      val projectId = projectInfo?.get("project_id")?.toString() ?: "unknown"
+      logger.lifecycle(
+        "Verified Release Google Services config for $applicationIdValue (project: $projectId, default_web_client_id present)."
+      )
+    }
+  }
+
+tasks.matching { it.name == "processReleaseGoogleServices" }.configureEach {
+  finalizedBy(verifyReleaseGoogleServicesResources)
+}
+tasks.matching { it.name == "mergeReleaseResources" }.configureEach {
+  mustRunAfter("processReleaseGoogleServices")
+}
+verifyReleaseGoogleServicesResources.configure {
+  mustRunAfter("processReleaseGoogleServices")
+}
 
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
