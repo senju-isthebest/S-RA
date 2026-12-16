@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
+import * as http from 'node:http';
 import * as path from 'node:path';
-import { app, BrowserWindow, dialog, ipcMain, safeStorage } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron';
 import { routeAiRequest, testOllamaConnection } from '../shared/aiRouter.js';
 import { buildDesktopBook, retrievePassages } from '../shared/bookRetriever.js';
 import { ConflictResolver, processSyncQueue } from '../shared/conflictResolver.js';
@@ -10,6 +11,15 @@ import {
   isFirebaseDesktopConfigured,
   readFirebaseDesktopConfig
 } from './firebaseSyncClient.js';
+import {
+  buildGoogleAuthUrl,
+  createCodeChallenge,
+  createCodeVerifier,
+  createOAuthState,
+  exchangeGoogleAuthCode,
+  isGoogleDesktopConfigured,
+  parseGoogleOAuthCallback
+} from './googleOAuth.js';
 import {
   validateAskBookArgs,
   validateAuthCredentials,
@@ -54,6 +64,116 @@ export function createWindow(): BrowserWindow {
 function registerIpcHandlers(): void {
   const fbCfg = readFirebaseDesktopConfig();
   const fbClient = new FirebaseDesktopClient(fbCfg);
+  let googleOAuthInFlight: Promise<{ uid: string; email: string; displayName: string }> | null = null;
+
+  const htmlEscape = (value: string): string =>
+    value.replace(/[&<>"']/g, (char) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    }[char] ?? char));
+
+  const runGoogleDesktopOAuth = async (): Promise<{ uid: string; email: string; displayName: string }> => {
+    if (!isFirebaseDesktopConfigured(fbCfg)) {
+      throw new Error('CLOUD_NOT_CONFIGURED: Firebase desktop env vars missing.');
+    }
+    const clientId = (fbCfg.googleClientId ?? '').trim();
+    if (!isGoogleDesktopConfigured(clientId)) {
+      throw new Error('GOOGLE_NOT_CONFIGURED: Set SORA_GOOGLE_DESKTOP_CLIENT_ID to enable Google sign-in.');
+    }
+
+    const codeVerifier = createCodeVerifier();
+    const codeChallenge = createCodeChallenge(codeVerifier);
+    const state = createOAuthState();
+    const redirectPath = '/oauth2callback';
+
+    return await new Promise((resolve, reject) => {
+      let settled = false;
+      let redirectUri = '';
+      let server: http.Server | undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const finish = (err: Error | null, value?: { uid: string; email: string; displayName: string }): void => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        try { server?.close(); } catch { /* ignore close errors */ }
+        if (err) reject(err);
+        else resolve(value!);
+      };
+
+      const writeResultPage = (res: http.ServerResponse, title: string, message: string): void => {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+        res.end(
+          `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${htmlEscape(title)}</title>` +
+          '<style>body{font-family:Segoe UI,sans-serif;background:#0e101c;color:#eef1ff;padding:24px}</style></head>' +
+          `<body><h2>${htmlEscape(title)}</h2><p>${htmlEscape(message)}</p><p>You can close this window and return to SORA Desktop.</p></body></html>`
+        );
+      };
+
+      server = http.createServer((req, res) => {
+        void (async () => {
+          try {
+            const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+            if (url.pathname !== redirectPath) {
+              res.statusCode = 404;
+              res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+              res.end('Not found');
+              return;
+            }
+            const parsed = parseGoogleOAuthCallback(url, { state, redirectPath });
+            if ('error' in parsed) {
+              writeResultPage(res, 'SORA sign-in', parsed.error);
+              finish(new Error(parsed.error));
+              return;
+            }
+            writeResultPage(res, 'SORA sign-in complete', 'Your Google account is connected. Return to SORA Desktop.');
+            const token = await exchangeGoogleAuthCode({
+              code: parsed.code,
+              clientId,
+              codeVerifier,
+              redirectUri,
+              fetchImpl: fetch
+            });
+            if ('error' in token) {
+              finish(new Error(token.error));
+              return;
+            }
+            const session = await fbClient.signInWithGoogleIdToken(token.idToken, redirectUri);
+            vault.saveAuthSession(session);
+            finish(null, { uid: session.uid, email: session.email, displayName: session.displayName });
+          } catch (err) {
+            try {
+              if (!res.headersSent) {
+                writeResultPage(res, 'SORA sign-in', 'Google sign-in could not be completed.');
+              }
+            } catch { /* ignore response errors */ }
+            finish(err instanceof Error ? err : new Error('Google sign-in failed.'));
+          }
+        })();
+      });
+      server.on('error', (err) => finish(err));
+
+      timer = setTimeout(() => finish(new Error('Google sign-in timed out. Please try again.')), 5 * 60 * 1000);
+      server.listen(0, '127.0.0.1', () => {
+        const addr = server?.address();
+        if (!addr || typeof addr === 'string') {
+          finish(new Error('Could not start the local Google sign-in callback listener.'));
+          return;
+        }
+        redirectUri = `http://127.0.0.1:${addr.port}${redirectPath}`;
+        const authUrl = buildGoogleAuthUrl({ clientId, redirectUri, state, codeChallenge });
+        void shell.openExternal(authUrl).catch(() => {
+          finish(new Error('Could not open a browser for Google sign-in. Check your default browser and try again.'));
+        });
+      });
+    });
+  };
 
   ipcMain.handle('sora:loadState', () => {
     const uid = vault.loadAuthSession()?.uid;
@@ -325,6 +445,7 @@ function registerIpcHandlers(): void {
     const profile = vault.loadAuthSession();
     return {
       configured: isFirebaseDesktopConfigured(fbCfg),
+      googleConfigured: isGoogleDesktopConfigured(fbCfg.googleClientId),
       signedIn: Boolean(profile),
       uid: profile?.uid ?? '',
       email: profile?.email ?? '',
@@ -344,6 +465,14 @@ function registerIpcHandlers(): void {
     const session = await fbClient.signUp(creds.email, creds.password, creds.displayName);
     vault.saveAuthSession(session);
     return { uid: session.uid, email: session.email, displayName: session.displayName };
+  });
+
+  ipcMain.handle('sora:authSignInGoogle', async () => {
+    if (googleOAuthInFlight) return await googleOAuthInFlight;
+    googleOAuthInFlight = runGoogleDesktopOAuth().finally(() => {
+      googleOAuthInFlight = null;
+    });
+    return await googleOAuthInFlight;
   });
 
   ipcMain.handle('sora:authSignOut', () => {

@@ -30,7 +30,12 @@ export function readFirebaseDesktopConfig(): FirebaseDesktopConfig {
     projectId: (process.env.SORA_FIREBASE_PROJECT_ID ?? process.env.VITE_FIREBASE_PROJECT_ID ?? '').trim(),
     databaseId:
       (process.env.SORA_FIREBASE_DATABASE_ID ?? process.env.VITE_FIREBASE_DATABASE_ID ?? '').trim() ||
-      'ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041'
+      'ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041',
+    googleClientId:
+      (process.env.SORA_GOOGLE_DESKTOP_CLIENT_ID ??
+        process.env.SORA_FIREBASE_GOOGLE_CLIENT_ID ??
+        process.env.VITE_FIREBASE_GOOGLE_CLIENT_ID ??
+        '').trim()
   };
 }
 
@@ -173,6 +178,35 @@ export class FirebaseDesktopClient {
       refreshToken: String(data.refreshToken ?? ''),
       expiresAtMillis: Date.now() + Number(data.expiresIn ?? 3600) * 1000
     };
+    await this.ensureUserProfile(session);
+    return session;
+  }
+
+  async signInWithGoogleIdToken(googleIdToken: string, requestUri: string): Promise<AuthSession> {
+    if (!googleIdToken) throw new DesktopFirebaseError('AUTH_REQUIRED', 'Google did not return an ID token.');
+    const data = await callIdentityToolkit(
+      'accounts:signInWithIdp',
+      {
+        postBody: `id_token=${encodeURIComponent(googleIdToken)}&providerId=google.com`,
+        requestUri,
+        returnIdpCredential: true,
+        returnSecureToken: true
+      },
+      this.cfg,
+      this.fetchImpl
+    );
+    const email = String(data.email ?? '');
+    const session: AuthSession = {
+      uid: String(data.localId ?? ''),
+      email,
+      displayName: String(data.displayName ?? '') || email.split('@')[0] || 'Student',
+      idToken: String(data.idToken ?? ''),
+      refreshToken: String(data.refreshToken ?? ''),
+      expiresAtMillis: Date.now() + Number(data.expiresIn ?? 3600) * 1000
+    };
+    if (!session.uid || !session.idToken) {
+      throw new DesktopFirebaseError('HTTP_ERROR', 'Firebase did not create a session for this Google account.');
+    }
     await this.ensureUserProfile(session);
     return session;
   }

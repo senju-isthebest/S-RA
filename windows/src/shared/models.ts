@@ -173,6 +173,7 @@ export interface FirebaseDesktopConfig {
   apiKey: string;
   projectId: string;
   databaseId: string;
+  googleClientId?: string;
 }
 
 export interface DesktopWorkspaceState {

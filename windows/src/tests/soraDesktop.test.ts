@@ -3,6 +3,14 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
+import {
+  buildGoogleAuthUrl,
+  createCodeChallenge,
+  createCodeVerifier,
+  createOAuthState,
+  exchangeGoogleAuthCode,
+  parseGoogleOAuthCallback
+} from '../main/googleOAuth.js';
 import { FirebaseDesktopClient, DesktopFirebaseError } from '../main/firebaseSyncClient.js';
 import {
   validateAskBookArgs,
@@ -366,4 +374,94 @@ test('DesktopVaultStore isolates workspaces per UID, IPC validators sanitize mal
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+
+test('Desktop Google OAuth uses PKCE and validates callback state before any token exchange', () => {
+  const verifier = createCodeVerifier();
+  const challenge = createCodeChallenge(verifier);
+  const state = createOAuthState();
+  const redirectUri = 'http://127.0.0.1:54321/oauth2callback';
+  const authUrl = new URL(buildGoogleAuthUrl({ clientId: 'desktop-client.apps.googleusercontent.com', redirectUri, state, codeChallenge: challenge }));
+  assert.equal(authUrl.origin, 'https://accounts.google.com');
+  assert.equal(authUrl.searchParams.get('response_type'), 'code');
+  assert.equal(authUrl.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(authUrl.searchParams.get('code_challenge'), challenge);
+  assert.equal(authUrl.searchParams.get('state'), state);
+  assert.equal(authUrl.searchParams.get('redirect_uri'), redirectUri);
+  assert.equal(authUrl.searchParams.get('scope'), 'openid email profile');
+
+  const good = new URL(`${redirectUri}?code=auth-code&state=${encodeURIComponent(state)}`);
+  assert.deepEqual(parseGoogleOAuthCallback(good, { state, redirectPath: '/oauth2callback' }), { code: 'auth-code' });
+  const badState = new URL(`${redirectUri}?code=auth-code&state=attacker`);
+  const mismatch = parseGoogleOAuthCallback(badState, { state, redirectPath: '/oauth2callback' });
+  assert.ok('error' in mismatch && /state mismatch/.test(mismatch.error));
+  const cancelled = new URL(`${redirectUri}?error=access_denied&state=${encodeURIComponent(state)}`);
+  const cancelResult = parseGoogleOAuthCallback(cancelled, { state, redirectPath: '/oauth2callback' });
+  assert.ok('error' in cancelResult && /cancelled/.test(cancelResult.error));
+  const wrongPath = new URL(`http://127.0.0.1:54321/wrong?code=auth-code&state=${encodeURIComponent(state)}`);
+  const pathResult = parseGoogleOAuthCallback(wrongPath, { state, redirectPath: '/oauth2callback' });
+  assert.ok('error' in pathResult && /Invalid OAuth callback path/.test(pathResult.error));
+});
+
+test('Desktop Google token exchange uses public-client PKCE and returns an ID token, with no client secret', async () => {
+  let body = '';
+  const result = await exchangeGoogleAuthCode({
+    code: 'auth-code',
+    clientId: 'desktop-client.apps.googleusercontent.com',
+    codeVerifier: 'verifier-value',
+    redirectUri: 'http://127.0.0.1:54321/oauth2callback',
+    fetchImpl: async (_url, init) => {
+      body = String(init?.body ?? '');
+      return new Response(JSON.stringify({ id_token: 'google-id-token' }), { status: 200 });
+    }
+  });
+  assert.deepEqual(result, { idToken: 'google-id-token' });
+  assert.equal(body.includes('client_secret'), false);
+  assert.ok(body.includes('code_verifier=verifier-value'));
+  assert.ok(body.includes('grant_type=authorization_code'));
+});
+
+test('Desktop Firebase client exchanges Google ID token into a Firebase session without exposing it to the renderer', async () => {
+  const calls: string[] = [];
+  const client = new FirebaseDesktopClient(
+    { apiKey: 'desk-key', projectId: 'demo-proj', databaseId: 'db1', googleClientId: 'desktop-client' },
+    async (url, init) => {
+      const s = String(url);
+      calls.push(`${init?.method ?? 'GET'} ${s}`);
+      if (s.includes('accounts:signInWithIdp')) {
+        const requestBody = JSON.parse(String(init?.body ?? '{}')) as { postBody?: string; requestUri?: string };
+        assert.equal(requestBody.requestUri, 'http://127.0.0.1:54321/oauth2callback');
+        assert.ok(String(requestBody.postBody).includes('id_token=google-id-token'));
+        assert.ok(String(requestBody.postBody).includes('providerId=google.com'));
+        assert.ok(!String(requestBody.postBody).includes('password'));
+        return new Response(JSON.stringify({
+          localId: 'u_google',
+          email: 'student@sora.edu',
+          displayName: 'Student',
+          idToken: 'firebase-id-token',
+          refreshToken: 'firebase-refresh-token',
+          expiresIn: '3600'
+        }), { status: 200 });
+      }
+      if (s.includes('/documents/users/u_google') && (init?.method ?? 'GET') === 'GET') {
+        return new Response('missing', { status: 404 });
+      }
+      if (s.includes(':commit')) return new Response(JSON.stringify({ writeResults: [{}] }), { status: 200 });
+      return new Response(JSON.stringify({ documents: [] }), { status: 200 });
+    }
+  );
+  const session = await client.signInWithGoogleIdToken('google-id-token', 'http://127.0.0.1:54321/oauth2callback');
+  assert.equal(session.uid, 'u_google');
+  assert.equal(session.idToken, 'firebase-id-token');
+  assert.ok(calls.some((c) => c.includes('accounts:signInWithIdp')));
+
+  const mainSource = fs.readFileSync(path.join(__dirname, '../../src/main/main.ts'), 'utf8');
+  const preloadSource = fs.readFileSync(path.join(__dirname, '../../src/main/preload.ts'), 'utf8');
+  const rendererSource = fs.readFileSync(path.join(__dirname, '../../src/renderer/renderer.ts'), 'utf8');
+  assert.ok(mainSource.includes("ipcMain.handle('sora:authSignInGoogle'"));
+  assert.ok(mainSource.includes('finish(null, { uid: session.uid, email: session.email, displayName: session.displayName })'));
+  assert.ok(preloadSource.includes("'sora:authSignInGoogle'"));
+  assert.ok(preloadSource.includes("authSignInGoogle: () => ipcRenderer.invoke('sora:authSignInGoogle')"));
+  assert.ok(rendererSource.includes('authSignInGoogle(): Promise<{ uid: string; email: string; displayName: string }>'));
 });

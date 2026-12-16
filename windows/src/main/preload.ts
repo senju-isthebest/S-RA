@@ -15,6 +15,7 @@ export const ALLOWED_IPC_CHANNELS = [
   'sora:authStatus',
   'sora:authSignIn',
   'sora:authSignUp',
+  'sora:authSignInGoogle',
   'sora:authSignOut',
   'sora:authDeleteAccount',
   'sora:retryDeadLetters',
@@ -39,6 +40,7 @@ contextBridge.exposeInMainWorld('soraDesktop', {
   authSignIn: (email: string, password: string) => ipcRenderer.invoke('sora:authSignIn', email, password),
   authSignUp: (email: string, password: string, displayName: string) =>
     ipcRenderer.invoke('sora:authSignUp', email, password, displayName),
+  authSignInGoogle: () => ipcRenderer.invoke('sora:authSignInGoogle'),
   authSignOut: () => ipcRenderer.invoke('sora:authSignOut'),
   authDeleteAccount: (confirmText: string) => ipcRenderer.invoke('sora:authDeleteAccount', confirmText),
   retryDeadLetters: () => ipcRenderer.invoke('sora:retryDeadLetters'),
