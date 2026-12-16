@@ -10,9 +10,10 @@ interface SoraDesktopBridge {
   setSecret(keyName: string, value: string): Promise<boolean>;
   getSecretStatus(keyName: string): Promise<boolean>;
   exportJson(): Promise<string | null>;
-  authStatus(): Promise<{ configured: boolean; signedIn: boolean; uid: string; email: string; displayName: string }>;
+  authStatus(): Promise<{ configured: boolean; googleConfigured: boolean; signedIn: boolean; uid: string; email: string; displayName: string }>;
   authSignIn(email: string, password: string): Promise<{ uid: string; email: string; displayName: string }>;
   authSignUp(email: string, password: string, displayName: string): Promise<{ uid: string; email: string; displayName: string }>;
+  authSignInGoogle(): Promise<{ uid: string; email: string; displayName: string }>;
   authSignOut(): Promise<boolean>;
   authDeleteAccount(confirmText: string): Promise<boolean>;
   retryDeadLetters(): Promise<number>;
@@ -111,7 +112,7 @@ let pendingDeleteBookId: string | null = null;
 let cardIdx = 0;
 let cardFlipped = false;
 let isBusy = false;
-let authInfo = { configured: false, signedIn: false, uid: '', email: '', displayName: '' };
+let authInfo = { configured: false, googleConfigured: false, signedIn: false, uid: '', email: '', displayName: '' };
 
 function applyDir(): void {
   document.documentElement.lang = state.language;
@@ -556,6 +557,39 @@ function render(): void {
         )
       );
     } else if (!authInfo.signedIn) {
+      if (authInfo.googleConfigured) {
+        const googleBtn = el('button', isAr ? 'المتابعة عبر Google' : 'Continue with Google', 'primary') as HTMLButtonElement;
+        googleBtn.disabled = isBusy;
+        googleBtn.onclick = async () => {
+          isBusy = true;
+          render();
+          try {
+            const profile = await window.soraDesktop?.authSignInGoogle();
+            authInfo = (await window.soraDesktop?.authStatus()) ?? authInfo;
+            state = (await window.soraDesktop?.loadState()) ?? state;
+            selectedBookId = state.books[0]?.id ?? '';
+            pendingDeleteBookId = null;
+            statusBanner = `Signed in: ${profile?.email ?? authInfo.email}`;
+          } catch (e) {
+            statusBanner = e instanceof Error ? e.message : 'Google sign-in failed';
+          } finally {
+            isBusy = false;
+            render();
+          }
+        };
+        body.append(googleBtn);
+      } else {
+        body.append(
+          el(
+            'p',
+            isAr
+              ? 'تسجيل الدخول عبر Google يحتاج إلى SORA_GOOGLE_DESKTOP_CLIENT_ID.'
+              : 'Google sign-in needs SORA_GOOGLE_DESKTOP_CLIENT_ID in the desktop environment.',
+            'muted'
+          )
+        );
+      }
+      body.append(el('p', isAr ? 'أو استخدم البريد الإلكتروني' : 'or continue with email', 'muted'));
       const emailIn = el('input') as HTMLInputElement;
       emailIn.type = 'email';
       emailIn.placeholder = 'Email';
