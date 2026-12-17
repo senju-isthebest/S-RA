@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import type {
   AiProviderConfig,
   AppLanguage,
@@ -7,6 +9,39 @@ import type {
   StudyNote,
   SyncOperation
 } from '../shared/models.js';
+
+interface BundledPublicConfig {
+  apiKey?: string;
+  projectId?: string;
+  databaseId?: string;
+  googleClientId?: string;
+}
+
+let bundledPublicConfig: BundledPublicConfig | undefined;
+
+/**
+ * Public (non-secret) Firebase/web configuration injected at packaging time.
+ * This lets a packaged desktop app work without the owner setting env vars.
+ * Absent/invalid files simply resolve to empty strings so fail-closed behavior is kept.
+ */
+function readBundledPublicConfig(): BundledPublicConfig {
+  if (bundledPublicConfig) return bundledPublicConfig;
+  try {
+    const file = path.join(__dirname, 'publicConfig.json');
+    bundledPublicConfig = JSON.parse(fs.readFileSync(file, 'utf8')) as BundledPublicConfig;
+  } catch {
+    bundledPublicConfig = {};
+  }
+  return bundledPublicConfig;
+}
+
+function publicConfigValue(envValues: (string | undefined)[], key: keyof BundledPublicConfig): string {
+  for (const value of envValues) {
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  const bundled = readBundledPublicConfig()[key];
+  return typeof bundled === 'string' ? bundled.trim() : '';
+}
 
 export class DesktopFirebaseError extends Error {
   constructor(
@@ -26,16 +61,27 @@ export class DesktopFirebaseError extends Error {
 
 export function readFirebaseDesktopConfig(): FirebaseDesktopConfig {
   return {
-    apiKey: (process.env.SORA_FIREBASE_API_KEY ?? process.env.VITE_FIREBASE_API_KEY ?? '').trim(),
-    projectId: (process.env.SORA_FIREBASE_PROJECT_ID ?? process.env.VITE_FIREBASE_PROJECT_ID ?? '').trim(),
+    apiKey: publicConfigValue(
+      [process.env.SORA_FIREBASE_API_KEY, process.env.VITE_FIREBASE_API_KEY],
+      'apiKey'
+    ),
+    projectId: publicConfigValue(
+      [process.env.SORA_FIREBASE_PROJECT_ID, process.env.VITE_FIREBASE_PROJECT_ID],
+      'projectId'
+    ),
     databaseId:
-      (process.env.SORA_FIREBASE_DATABASE_ID ?? process.env.VITE_FIREBASE_DATABASE_ID ?? '').trim() ||
-      'ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041',
-    googleClientId:
-      (process.env.SORA_GOOGLE_DESKTOP_CLIENT_ID ??
-        process.env.SORA_FIREBASE_GOOGLE_CLIENT_ID ??
-        process.env.VITE_FIREBASE_GOOGLE_CLIENT_ID ??
-        '').trim()
+      publicConfigValue(
+        [process.env.SORA_FIREBASE_DATABASE_ID, process.env.VITE_FIREBASE_DATABASE_ID],
+        'databaseId'
+      ) || 'ai-studio-android-sra-0948eeb3-9b5b-4546-903e-674d8a8de041',
+    googleClientId: publicConfigValue(
+      [
+        process.env.SORA_GOOGLE_DESKTOP_CLIENT_ID,
+        process.env.SORA_FIREBASE_GOOGLE_CLIENT_ID,
+        process.env.VITE_FIREBASE_GOOGLE_CLIENT_ID
+      ],
+      'googleClientId'
+    )
   };
 }
 
