@@ -29,7 +29,7 @@ const copy = {
     finalTitle: 'Ready to study smarter?',
     finalSub: 'Download SORA or continue on the web. Your workspace stays focused, private by design, and built for deep learning.',
     downloadsTitle: 'Choose your platform',
-    downloadsSub: 'Official SŌRA 1.0.0 release assets. Checksums and installation notes are on the release page.',
+    downloadsSub: 'Official SŌRA 1.0.1 release assets. Checksums and installation notes are on the release page.',
     downloadAction: 'Download',
     releaseNotes: 'Release notes',
     macosDescription: 'No native macOS installer is published for this release. Use the SŌRA web app on your Mac instead.',
@@ -103,7 +103,7 @@ const copy = {
     finalTitle: 'جاهز لتدرس بذكاء أكبر؟',
     finalSub: 'حمّل SORA أو تابع على الويب. مساحة عملك تبقى مركزة وخاصة ومصممة للتعلم العميق.',
     downloadsTitle: 'اختر منصتك',
-    downloadsSub: 'ملفات إصدار SŌRA الرسمي 1.0.0. تتوفر البصمات وتعليمات التثبيت في صفحة الإصدار.',
+    downloadsSub: 'ملفات إصدار SŌRA الرسمي 1.0.1. تتوفر البصمات وتعليمات التثبيت في صفحة الإصدار.',
     downloadAction: 'تحميل',
     releaseNotes: 'ملاحظات الإصدار',
     macosDescription: 'لا يتوفر مثبّت أصلي لنظام macOS في هذا الإصدار. استخدم تطبيق SŌRA على الويب من جهاز Mac.',
@@ -532,4 +532,5 @@ export function LandingPage({ lang, onLangChange, onNavigate, isAuthed }: Landin
     </div>
   );
 }
+
 

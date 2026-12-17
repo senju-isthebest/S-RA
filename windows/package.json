@@ -1,6 +1,6 @@
 {
   "name": "sora-desktop",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "SŌRA Desktop Companion for Windows (Electron + TypeScript)",
   "main": "dist/main/main.js",
@@ -9,7 +9,7 @@
     "build": "tsc && tsc -p tsconfig.renderer.json",
     "test": "npm run build && node --test dist/tests/*.test.js",
     "start": "npm run build && electron .",
-    "package:win": "npm run build && electron-builder --win nsis msi"
+    "package:win": "npm run build && node scripts/inject-public-config.mjs && electron-builder --win nsis msi"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
