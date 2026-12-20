@@ -465,6 +465,8 @@ async function deleteFirestoreDoc(
   }
 }
 
+const FIRESTORE_LIST_PAGE_SIZE = 300;
+
 async function listCollectionDocs(
   cfg: FirebaseWebEnv,
   idToken: string,
@@ -472,28 +474,57 @@ async function listCollectionDocs(
   fetchImpl: typeof fetch
 ): Promise<Array<{ id: string; fields: Record<string, unknown> }>> {
   const items: Array<{ id: string; fields: Record<string, unknown> }> = [];
-  let pageToken = '';
-  do {
-    const qs = new URLSearchParams({ pageSize: '300' });
-    if (pageToken) qs.set('pageToken', pageToken);
-    const res = await firestoreFetch(fetchImpl, `${firestoreBaseUrl(cfg)}/${relColPath}?${qs.toString()}`, {
-      method: 'GET',
+  const separator = relColPath.lastIndexOf('/');
+  const parentPath = relColPath.slice(0, separator);
+  const collectionId = relColPath.slice(separator + 1);
+  const queryUrl = `${firestoreBaseUrl(cfg)}/${parentPath}:runQuery`;
+  let cursorRelPath = '';
+
+  for (;;) {
+    const structuredQuery: Record<string, unknown> = {
+      from: [{ collectionId, allDescendants: false }],
+      orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+      limit: FIRESTORE_LIST_PAGE_SIZE
+    };
+    if (cursorRelPath) {
+      structuredQuery.startAt = {
+        values: [{ referenceValue: firestoreDocName(cfg, cursorRelPath) }],
+        before: false
+      };
+    }
+    const res = await firestoreFetch(fetchImpl, queryUrl, {
+      method: 'POST',
       redirect: 'error',
-      headers: { Authorization: `Bearer ${idToken}` }
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ structuredQuery })
     }, 'list', relColPath);
     if (!res.ok) {
       throw await firestoreFailure(res, 'list', relColPath);
     }
-    const json = (await res.json()) as {
-      documents?: Array<{ name: string; fields?: Record<string, FsValue> }>;
-      nextPageToken?: string;
-    };
-    for (const d of json.documents ?? []) {
+    const rows = (await res.json()) as Array<{
+      document?: { name: string; fields?: Record<string, FsValue> };
+      error?: { status?: string; message?: string };
+    }>;
+    if (rows.some((row) => row.error)) {
+      throw new FirebaseSyncError(
+        'PERMISSION_DENIED',
+        `Firestore denied list (${safeFirestorePath(relColPath)}). Confirm the signed-in account owns this workspace and the deployed rules allow this collection. Local data remains available.`
+      );
+    }
+    const docs = rows
+      .filter((row) => row.document)
+      .map((row) => row.document as { name: string; fields?: Record<string, FsValue> });
+    for (const d of docs) {
       const id = d.name.split('/').pop() ?? '';
       if (id) items.push({ id, fields: docFieldsFromRaw(d.fields) });
     }
-    pageToken = json.nextPageToken ?? '';
-  } while (pageToken);
+    if (docs.length < FIRESTORE_LIST_PAGE_SIZE) break;
+    const lastId = docs[docs.length - 1].name.split('/').pop() ?? '';
+    cursorRelPath = `${relColPath}/${lastId}`;
+  }
   return items;
 }
 

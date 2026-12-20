@@ -346,22 +346,46 @@ export class FirebaseDesktopClient {
 
   private async listDocs(idToken: string, relColPath: string): Promise<Array<{ id: string; fields: Record<string, unknown> }>> {
     const out: Array<{ id: string; fields: Record<string, unknown> }> = [];
-    let pageToken = '';
-    do {
-      const qs = new URLSearchParams({ pageSize: '300' });
-      if (pageToken) qs.set('pageToken', pageToken);
-      const res = await this.fetchImpl(`${this.baseDocUrl()}/${relColPath}?${qs.toString()}`, {
-        method: 'GET',
+    const separator = relColPath.lastIndexOf('/');
+    const parentPath = relColPath.slice(0, separator);
+    const collectionId = relColPath.slice(separator + 1);
+    const queryUrl = `${this.baseDocUrl()}/${parentPath}:runQuery`;
+    const pageSize = 300;
+    let cursorRelPath = '';
+    for (;;) {
+      const structuredQuery: Record<string, unknown> = {
+        from: [{ collectionId, allDescendants: false }],
+        orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+        limit: pageSize
+      };
+      if (cursorRelPath) {
+        structuredQuery.startAt = {
+          values: [{ referenceValue: this.docName(cursorRelPath) }],
+          before: false
+        };
+      }
+      const res = await this.fetchImpl(queryUrl, {
+        method: 'POST',
         redirect: 'error',
-        headers: { Authorization: `Bearer ${idToken}` }
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`
+        },
+        body: JSON.stringify({ structuredQuery })
       });
       if (res.status === 404) break;
       if (!res.ok) throw new DesktopFirebaseError('HTTP_ERROR', `Firestore list HTTP ${res.status}`);
-      const json = (await res.json()) as {
-        documents?: Array<{ name: string; fields?: Record<string, FsValue> }>;
-        nextPageToken?: string;
-      };
-      for (const d of json.documents ?? []) {
+      const rows = (await res.json()) as Array<{
+        document?: { name: string; fields?: Record<string, FsValue> };
+        error?: { status?: string; message?: string };
+      }>;
+      if (rows.some((row) => row.error)) {
+        throw new DesktopFirebaseError('HTTP_ERROR', 'Firestore list HTTP 403');
+      }
+      const docs = rows
+        .filter((row) => row.document)
+        .map((row) => row.document as { name: string; fields?: Record<string, FsValue> });
+      for (const d of docs) {
         const id = d.name.split('/').pop() ?? '';
         const fields: Record<string, unknown> = {};
         for (const [k, fv] of Object.entries(d.fields ?? {})) {
@@ -369,8 +393,10 @@ export class FirebaseDesktopClient {
         }
         if (id) out.push({ id, fields });
       }
-      pageToken = json.nextPageToken ?? '';
-    } while (pageToken);
+      if (docs.length < pageSize) break;
+      const lastId = docs[docs.length - 1].name.split('/').pop() ?? '';
+      cursorRelPath = `${relColPath}/${lastId}`;
+    }
     return out;
   }
 

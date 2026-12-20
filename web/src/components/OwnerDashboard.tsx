@@ -68,25 +68,41 @@ export function OwnerDashboard({ session, config, lang = 'en' }: {
     }
     setBusy(true); setError('');
     try {
-      const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(config.projectId)}/databases/${encodeURIComponent(config.databaseId)}/documents/users`;
+      const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(config.projectId)}/databases/${encodeURIComponent(config.databaseId)}/documents`;
+      const queryUrl = `${base}:runQuery`;
+      const pageSize = 300;
       const all: OwnerProfile[] = [];
-      let pageToken = '';
-      do {
-        const query = new URLSearchParams({ pageSize: '300' });
-        if (pageToken) query.set('pageToken', pageToken);
-        const response = await fetch(`${base}?${query.toString()}`, {
-          method: 'GET', redirect: 'error',
-          headers: { Authorization: `Bearer ${session.idToken}` }
+      let cursorDocName = '';
+      for (;;) {
+        const structuredQuery: Record<string, unknown> = {
+          from: [{ collectionId: 'users', allDescendants: false }],
+          orderBy: [{ field: { fieldPath: '__name__' }, direction: 'ASCENDING' }],
+          limit: pageSize
+        };
+        if (cursorDocName) {
+          structuredQuery.startAt = {
+            values: [{ referenceValue: cursorDocName }],
+            before: false
+          };
+        }
+        const response = await fetch(queryUrl, {
+          method: 'POST', redirect: 'error',
+          headers: { Authorization: `Bearer ${session.idToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ structuredQuery })
         });
         if (!response.ok) {
           const detail = await response.text().catch(() => '');
           throw new Error(`HTTP ${response.status}: ${detail.slice(0, 180)}`);
         }
-        const data = await response.json() as {
-          documents?: Array<{ name: string; fields?: Record<string, unknown> }>;
-          nextPageToken?: string;
-        };
-        for (const doc of data.documents ?? []) {
+        const data = await response.json() as Array<{
+          document?: { name: string; fields?: Record<string, unknown> };
+          error?: { status?: string; message?: string };
+        }>;
+        if (data.some((row) => row.error)) throw new Error('HTTP 403: Firestore denied list.');
+        const docs = data
+          .filter((row) => row.document)
+          .map((row) => row.document as { name: string; fields?: Record<string, unknown> });
+        for (const doc of docs) {
           const fields = doc.fields ?? {};
           const read = (key: string) => decodeValue(fields[key]);
           all.push({
@@ -101,8 +117,9 @@ export function OwnerDashboard({ session, config, lang = 'en' }: {
             updatedAt: String(read('updatedAt') ?? '')
           });
         }
-        pageToken = data.nextPageToken ?? '';
-      } while (pageToken);
+        if (docs.length < pageSize) break;
+        cursorDocName = docs[docs.length - 1].name;
+      }
       all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       setProfiles(all);
     } catch (err) {

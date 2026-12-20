@@ -315,7 +315,7 @@ describe('SŌRA Web PWA', () => {
       if (url.includes(':commit')) {
         return new Response(JSON.stringify({ writeResults: [{}] }), { status: 200 });
       }
-      return new Response(JSON.stringify({ documents: [] }), { status: 200 });
+      return new Response('[]', { status: 200 });
     };
 
     const s1 = await signUpWithEmail('s@edu.org', 'secret123', 'Nadia', env, mockFetch);
@@ -353,11 +353,11 @@ describe('SŌRA Web PWA', () => {
     const pulled = await pullWorkspaceFromFirestore(refreshed, env, mockFetch);
     expect(pulled.books).toEqual([]);
     const booksList = calls.find((call) =>
-      call.method === 'GET' && call.url.includes('/databases/db1/documents/users/uid_real/books?')
+      call.method === 'POST' &&
+      call.url.endsWith('/databases/db1/documents/users/uid_real:runQuery') &&
+      call.body?.includes('"collectionId":"books"')
     );
-    expect(booksList?.url).toBe(
-      'https://firestore.googleapis.com/v1/projects/demo-proj/databases/db1/documents/users/uid_real/books?pageSize=300'
-    );
+    expect(booksList).toBeDefined();
     expect(booksList?.headers.authorization).toBe('Bearer id3');
 
     const del = await deleteAllCloudUserData(refreshed, env, mockFetch);
