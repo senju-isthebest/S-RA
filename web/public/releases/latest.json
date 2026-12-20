@@ -1,48 +1,48 @@
 {
-  "latestVersion": "1.0.1",
-  "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.1",
+  "latestVersion": "1.0.2",
+  "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.2",
   "artifacts": [
     {
-      "fileSizeBytes": 169714530,
+      "fileSizeBytes": 165206908,
       "id": "windows-exe",
       "installerType": "NSIS .exe",
       "arch": "x64",
       "availability": "available",
       "name": "Windows Installer (EXE)",
-      "downloadUrl": "https://github.com/senju-isthebest/S-RA/releases/download/v1.0.1/SORA-Setup-1.0.1-x64.exe",
-      "version": "1.0.1",
+      "downloadUrl": "https://github.com/senju-isthebest/S-RA/releases/download/v1.0.2/SORA-Setup-1.0.2-x64.exe",
+      "version": "1.0.2",
       "platform": "Windows",
       "minOs": "Windows 10+ (x64)",
-      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.1",
-      "note": "Testing release: unsigned NSIS EXE (x64), verified locally (SHA-256/size and 1.0.1 installer metadata). Public Firebase/OAuth configuration is bundled; no end-user env vars required. Interactive Google Sign-In and Firestore sync are not yet verified.",
+      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.2",
+      "note": "Testing release: unsigned NSIS EXE (x64). SHA-256, size, and 1.0.2 installer metadata verified locally. Silent upgrade from v1.0.0 and uninstall/reinstall preserved user data. Bundled public Firebase/OAuth configuration requires no end-user env vars. Real-device verified on Windows: email/password sign-up, sign-in, sign-out, account deletion, local workspace storage, Firestore note/book/preferences sync and delete, local-only offline queue recovery, restart persistence, stale sync-error clearing, and corrupt-queue failure visibility. Interactive Google Sign-In and cross-platform sync were not re-verified in this pass.",
       "installSteps": [
         "Download the Windows EXE installer from the official SORA download button.",
         "Run the installer. Windows SmartScreen may warn because this build is unsigned.",
         "If SmartScreen appears, choose More info then Run anyway only if you trust this official SORA release.",
         "Launch SORA and sign in."
       ],
-      "sha256": "571A64A358C2885501F5C27CB3275F7A61B503A9AB911D76D82E3038D4459684"
+      "sha256": "DE02C6195B4E52D92506704521767BB10CB715FC02044767E63705D35B6EED5B"
     },
     {
-      "fileSizeBytes": 184020992,
+      "fileSizeBytes": 182546432,
       "id": "windows-msi",
       "installerType": "MSI",
       "arch": "x64",
       "availability": "available",
       "name": "Windows Installer (MSI)",
-      "downloadUrl": "https://github.com/senju-isthebest/S-RA/releases/download/v1.0.1/SORA-Setup-1.0.1-x64.msi",
-      "version": "1.0.1",
+      "downloadUrl": "https://github.com/senju-isthebest/S-RA/releases/download/v1.0.2/SORA-Setup-1.0.2-x64.msi",
+      "version": "1.0.2",
       "platform": "Windows",
       "minOs": "Windows 10+ (x64)",
-      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.1",
-      "note": "Testing release: unsigned MSI (x64), verified locally (SHA-256/size and 1.0.1 package metadata). Public Firebase/OAuth configuration is bundled; no end-user env vars required. Interactive Google Sign-In and Firestore sync are not yet verified.",
+      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.2",
+      "note": "Testing release: unsigned MSI (x64). SHA-256, size, and 1.0.2 package metadata verified locally. MSI install, uninstall, and reinstall preserved user data. Bundled public Firebase/OAuth configuration requires no end-user env vars. Real-device Windows verification performed with the v1.0.2 build (see the release page for scope). Interactive Google Sign-In and cross-platform sync were not re-verified in this pass.",
       "installSteps": [
         "Download the MSI installer from the official SORA download button.",
         "Run the MSI and follow installer prompts.",
         "Windows may warn because this build is unsigned; proceed only if you trust this official SORA release.",
         "Launch SORA and sign in."
       ],
-      "sha256": "A745AF234620CEAE8456BCEA89162BA192EAE55994A33C7660997B212D5B328A"
+      "sha256": "6C431FC3A600B359E6F27AC1AA68EAF00AB53C5555893139F12839E413893FAE"
     },
     {
       "fileSizeBytes": 7011566,
@@ -56,7 +56,7 @@
       "platform": "Android",
       "minOs": "Android 7.0+ (minSdk 24)",
       "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.1",
-      "note": "Testing release: signed APK (v1.0.1) built with the existing release keystore; v2 signature and certificate SHA-256 verified locally. Interactive Google Sign-In and Firestore sync are not yet verified.",
+      "note": "Android APK remains v1.0.1 from the prior release; no new Android build was produced and no Android signing or release settings were changed for v1.0.2. Interactive Google Sign-In and Firestore sync were not re-verified for Android in this pass.",
       "installSteps": [
         "Download the APK from the official SORA download button.",
         "Allow install from a trusted source if Android prompts you.",
@@ -72,10 +72,10 @@
       "availability": "unsupported",
       "name": "macOS (DMG)",
       "downloadUrl": "",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "platform": "macOS",
       "minOs": "macOS (to be verified)",
-      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.1",
+      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.2",
       "note": "macOS installer is not yet published. A verified build requires macOS packaging, Apple signing, and notarization.",
       "installSteps": [
         "Download the DMG from the official SORA download button.",
@@ -92,10 +92,10 @@
       "availability": "unsupported",
       "name": "macOS (ZIP)",
       "downloadUrl": "",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "platform": "macOS",
       "minOs": "macOS (to be verified)",
-      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.1",
+      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.2",
       "note": "macOS installer is not yet published. A verified build requires macOS packaging, Apple signing, and notarization.",
       "installSteps": [
         "Download the ZIP from the official SORA download button.",
@@ -112,10 +112,10 @@
       "availability": "available",
       "name": "SORA Web App (PWA)",
       "downloadUrl": "",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "platform": "iPhone & iPad",
       "minOs": "iOS/iPadOS Safari (modern)",
-      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.1",
+      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.2",
       "note": "No native iOS App Store app is claimed. PWA install is the supported path.",
       "installSteps": [
         "Open SORA in Safari on iPhone/iPad.",
@@ -128,5 +128,5 @@
   ],
   "channel": "stable",
   "product": "SORA",
-  "releaseDate": "2026-12-17"
+  "releaseDate": "2026-12-20"
 }

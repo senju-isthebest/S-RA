@@ -3,6 +3,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { AuthSession, DesktopWorkspaceState, SyncOperation, SyncState } from '../shared/models.js';
 
+type SyncStatus = SyncState['status'];
+
 export interface SafeStorageLike {
   isEncryptionAvailable(): boolean;
   encryptString(plainText: string): Buffer;
@@ -23,6 +25,145 @@ export function assertSafeChildPath(baseDir: string, relativeTarget: string): st
 function normalizeScopeUid(uid?: string): string {
   const clean = (uid ?? '').trim().replace(/[^a-zA-Z0-9_-]/g, '_');
   return clean || 'guest';
+}
+
+const VALID_SYNC_STATUSES: ReadonlySet<string> = new Set<SyncStatus>([
+  'IDLE',
+  'SYNCING',
+  'SYNCED',
+  'OFFLINE_QUEUED',
+  'CONFLICT_RESOLVED',
+  'ERROR'
+]);
+
+function normalizePersistedStatus(value: unknown): SyncStatus {
+  return typeof value === 'string' && VALID_SYNC_STATUSES.has(value) ? (value as SyncStatus) : 'IDLE';
+}
+
+export interface ReconcileSyncOptions {
+  /** A failure was recorded during this app session (a genuine current failure). */
+  sessionError?: boolean;
+  /** Recovery succeeded; clear session error state (dead letters still win). */
+  clearErrorFlags?: boolean;
+  /** Recovery succeeded; clear sticky persisted errors such as quarantined corrupt queues. */
+  clearStickyError?: boolean;
+}
+
+/**
+ * Merge persisted sync metadata with the real pending/dead-letter state.
+ * Priority: dead-lettered failures > sticky/session failures > pending queue > cached success.
+ * A cached ERROR/OFFLINE_QUEUED from a previous run with no pending work is treated as stale
+ * and cleared to IDLE, while genuine current failures stay visible.
+ */
+export function reconcileSyncMeta(
+  previous: SyncState,
+  queueCount: number,
+  deadLetterCount: number,
+  options: ReconcileSyncOptions = {}
+): SyncState {
+  const safeQueue = Math.max(0, queueCount);
+  const safeDead = Math.max(0, deadLetterCount);
+  const persistedStatus = normalizePersistedStatus(previous.status);
+  const stickyError =
+    previous.stickyError === true && persistedStatus === 'ERROR' && !options.clearStickyError;
+  const sessionError = options.sessionError === true && !options.clearErrorFlags;
+  let status: SyncStatus;
+  if (safeDead > 0) status = 'ERROR';
+  else if (stickyError) status = 'ERROR';
+  else if (sessionError) status = 'ERROR';
+  else if (safeQueue > 0) status = 'OFFLINE_QUEUED';
+  else if (persistedStatus === 'ERROR' || persistedStatus === 'OFFLINE_QUEUED' || persistedStatus === 'SYNCING') {
+    status = 'IDLE';
+  } else {
+    status = persistedStatus;
+  }
+
+  let lastError = '';
+  if (status === 'ERROR') {
+    lastError =
+      previous.lastError ||
+      (safeDead > 0
+        ? 'Failed sync operations need retry'
+        : sessionError
+          ? 'Cloud sync failed'
+          : stickyError
+            ? 'Sync error requires attention'
+            : '');
+  }
+
+  return {
+    ...previous,
+    status,
+    pendingCount: safeQueue + safeDead,
+    deadLetterCount: safeDead,
+    lastError,
+    stickyError: status === 'ERROR' && stickyError
+  };
+}
+
+export function buildCloudSyncSuccessMeta(
+  previous: SyncState,
+  queueCount: number,
+  deadLetterCount: number,
+  conflictsResolved: number,
+  nowMillis: number,
+  localOnlyMode = false
+): SyncState {
+  const safeQueue = Math.max(0, queueCount);
+  const safeDead = Math.max(0, deadLetterCount);
+  const pendingCount = safeQueue + safeDead;
+  const stickyError = previous.stickyError === true && previous.status === 'ERROR';
+  if (stickyError) {
+    return {
+      ...previous,
+      status: 'ERROR',
+      pendingCount,
+      deadLetterCount: safeDead,
+      conflictsResolved,
+      lastError: previous.lastError || 'Sync error requires attention',
+      stickyError: true,
+      localOnlyMode
+    };
+  }
+  const base = reconcileSyncMeta(
+    { ...previous, conflictsResolved, stickyError: false },
+    safeQueue,
+    safeDead,
+    { clearErrorFlags: true, clearStickyError: true }
+  );
+  if (pendingCount > 0) {
+    return {
+      ...base,
+      status: safeDead > 0 ? 'ERROR' : 'OFFLINE_QUEUED',
+      lastSyncedAtMillis: previous.lastSyncedAtMillis,
+      lastError: safeDead > 0 ? (previous.lastError || 'Failed sync operations need retry') : '',
+      stickyError: false,
+      localOnlyMode
+    };
+  }
+  if (localOnlyMode) {
+    return {
+      ...base,
+      status: 'IDLE',
+      pendingCount: 0,
+      deadLetterCount: 0,
+      lastSyncedAtMillis: previous.lastSyncedAtMillis,
+      lastError: '',
+      stickyError: false,
+      localOnlyMode: true
+    };
+  }
+  return {
+    ...base,
+    status: conflictsResolved > 0 ? 'CONFLICT_RESOLVED' : 'SYNCED',
+    pendingCount: 0,
+    deadLetterCount: 0,
+    conflictsResolved,
+    lastSyncedAtMillis: nowMillis,
+    lastError: '',
+    stickyError: false,
+    localOnlyMode: false
+  };
 }
 
 function atomicWriteFile(targetPath: string, data: string, mode?: number): void {
@@ -61,6 +202,8 @@ export class DesktopVaultStore {
   private readonly authProfileFile: string;
   private readonly secretsFile: string;
   private readonly fallbackKeyFile: string;
+  /** Failures recorded during this app process; stale persisted errors clear on restart. */
+  private readonly sessionSyncErrors = new Map<string, string>();
 
   constructor(
     private readonly baseDir: string,
@@ -164,14 +307,10 @@ export class DesktopVaultStore {
       );
       atomicWriteFile(corruptPath, raw);
       if (fs.existsSync(qPath)) fs.unlinkSync(qPath);
-      const prev = this.loadSyncMeta(uid);
-      this.saveSyncMeta(
-        {
-          ...prev,
-          status: 'ERROR',
-          lastError: `Sync queue JSON was corrupted and quarantined to ${path.basename(corruptPath)}.`
-        },
-        uid
+      this.recordSyncFailure(
+        `Sync queue JSON was corrupted and quarantined to ${path.basename(corruptPath)}.`,
+        uid,
+        { sticky: true }
       );
       return [];
     }
@@ -208,21 +347,28 @@ export class DesktopVaultStore {
     const reset = dead.map((op) => ({ ...op, attempts: 0 }));
     this.saveQueue([...queue, ...reset], uid);
     this.saveDeadLetters([], uid);
+    this.sessionSyncErrors.delete(normalizeScopeUid(uid));
+    // Persist the reconciled queued state immediately so callers never keep a stale ERROR badge.
+    this.saveSyncMeta(this.loadSyncMeta(uid), uid);
     return reset.length;
   }
 
-  loadSyncMeta(uid?: string): SyncState {
+  private queueCountFor(uid?: string): number {
     const qPath = this.queueFileFor(uid);
-    let qCount = 0;
-    if (fs.existsSync(qPath)) {
-      try {
-        const arr = JSON.parse(fs.readFileSync(qPath, 'utf8'));
-        if (Array.isArray(arr)) qCount = arr.length;
-      } catch {
-        qCount = 0;
-      }
+    if (!fs.existsSync(qPath)) return 0;
+    try {
+      const arr = JSON.parse(fs.readFileSync(qPath, 'utf8'));
+      return Array.isArray(arr) ? arr.length : 0;
+    } catch {
+      return 0;
     }
-    const deadCount = this.loadDeadLetters(uid).length;
+  }
+
+  loadSyncMeta(uid?: string): SyncState {
+    const scope = normalizeScopeUid(uid);
+    const qCount = this.queueCountFor(uid);
+    const dead = this.loadDeadLetters(uid);
+    const deadCount = dead.length;
     const mPath = this.metaFileFor(uid);
     const ws = this.loadWorkspace(uid);
     let parsed: Partial<SyncState> = {};
@@ -233,21 +379,118 @@ export class DesktopVaultStore {
         parsed = {};
       }
     }
-    const status =
-      deadCount > 0 ? 'ERROR' : qCount > 0 ? 'OFFLINE_QUEUED' : (parsed.status ?? 'IDLE');
-    return {
-      status,
-      pendingCount: qCount + deadCount,
-      deadLetterCount: deadCount,
-      conflictsResolved: parsed.conflictsResolved ?? 0,
-      lastSyncedAtMillis: parsed.lastSyncedAtMillis ?? 0,
-      lastError: parsed.lastError ?? '',
-      localOnlyMode: ws.localOnlyPrivacyMode
+    const previous: SyncState = {
+      status: normalizePersistedStatus(parsed.status),
+      pendingCount: typeof parsed.pendingCount === 'number' ? parsed.pendingCount : 0,
+      deadLetterCount: typeof parsed.deadLetterCount === 'number' ? parsed.deadLetterCount : 0,
+      conflictsResolved: typeof parsed.conflictsResolved === 'number' ? parsed.conflictsResolved : 0,
+      lastSyncedAtMillis: typeof parsed.lastSyncedAtMillis === 'number' ? parsed.lastSyncedAtMillis : 0,
+      lastError: typeof parsed.lastError === 'string' ? parsed.lastError : '',
+      localOnlyMode: ws.localOnlyPrivacyMode,
+      stickyError: parsed.stickyError === true
     };
+    const sessionError = this.sessionSyncErrors.get(scope);
+    if (sessionError && !previous.lastError) previous.lastError = sessionError;
+    if (deadCount > 0 && !previous.lastError) {
+      previous.lastError = dead[0]?.lastError || 'Failed sync operations need retry';
+    }
+    return reconcileSyncMeta(previous, qCount, deadCount, {
+      sessionError: sessionError !== undefined
+    });
   }
 
   saveSyncMeta(meta: SyncState, uid?: string): void {
-    atomicWriteFile(this.metaFileFor(uid), JSON.stringify(meta, null, 2));
+    const ws = this.loadWorkspace(uid);
+    const queueCount = this.queueCountFor(uid);
+    const dead = this.loadDeadLetters(uid);
+    const deadCount = dead.length;
+    const sticky = meta.stickyError === true;
+    let status = normalizePersistedStatus(meta.status);
+    let lastError = typeof meta.lastError === 'string' ? meta.lastError : '';
+    if (deadCount > 0) {
+      status = 'ERROR';
+      lastError = lastError || dead[0]?.lastError || 'Failed sync operations need retry';
+    } else if (sticky) {
+      status = 'ERROR';
+      lastError = lastError || 'Sync error requires attention';
+    } else if (status === 'ERROR') {
+      // Keep explicit session failure records; loadSyncMeta clears them once they are stale.
+    } else if (queueCount > 0) {
+      status = 'OFFLINE_QUEUED';
+      lastError = '';
+    } else if (status === 'OFFLINE_QUEUED' || status === 'SYNCING') {
+      status = 'IDLE';
+      lastError = '';
+    } else {
+      lastError = '';
+    }
+    const stored: SyncState = {
+      ...meta,
+      status,
+      pendingCount: queueCount + deadCount,
+      deadLetterCount: deadCount,
+      lastError: status === 'ERROR' ? lastError : '',
+      localOnlyMode: meta.localOnlyMode ?? ws.localOnlyPrivacyMode,
+      stickyError: status === 'ERROR' && sticky
+    };
+    atomicWriteFile(this.metaFileFor(uid), JSON.stringify(stored, null, 2));
+  }
+
+  recordSyncFailure(
+    message: string,
+    uid?: string,
+    options: { sticky?: boolean } = {}
+  ): SyncState {
+    const scope = normalizeScopeUid(uid);
+    const msg = message || 'Cloud sync failed';
+    this.sessionSyncErrors.set(scope, msg);
+    const previous = this.loadSyncMeta(uid);
+    this.saveSyncMeta(
+      {
+        ...previous,
+        status: 'ERROR',
+        lastError: msg,
+        stickyError: options.sticky === true || previous.stickyError === true
+      },
+      uid
+    );
+    return this.loadSyncMeta(uid);
+  }
+
+  recordSyncSuccess(uid: string | undefined, conflictsResolved = 0, localOnlyMode = false): SyncState {
+    this.sessionSyncErrors.delete(normalizeScopeUid(uid));
+    const queue = this.loadQueue(uid);
+    const dead = this.loadDeadLetters(uid);
+    const previous = this.loadSyncMeta(uid);
+    const next = buildCloudSyncSuccessMeta(
+      {
+        ...previous,
+        lastError:
+          dead.length > 0
+            ? (dead[0]?.lastError || previous.lastError || 'Failed sync operations need retry')
+            : previous.lastError
+      },
+      queue.length,
+      dead.length,
+      conflictsResolved,
+      Date.now(),
+      localOnlyMode
+    );
+    this.saveSyncMeta(next, uid);
+    return this.loadSyncMeta(uid);
+  }
+
+  clearTransientSyncError(uid?: string): SyncState {
+    this.sessionSyncErrors.delete(normalizeScopeUid(uid));
+    const previous = this.loadSyncMeta(uid);
+    const next = reconcileSyncMeta(
+      previous,
+      this.queueCountFor(uid),
+      this.loadDeadLetters(uid).length,
+      { clearErrorFlags: true }
+    );
+    this.saveSyncMeta(next, uid);
+    return this.loadSyncMeta(uid);
   }
 
   enqueueOperation(op: SyncOperation, uid?: string): SyncState {
@@ -267,15 +510,17 @@ export class DesktopVaultStore {
     this.saveQueue(queue, uid);
     const deadCount = this.loadDeadLetters(uid).length;
     const ws = this.loadWorkspace(uid);
+    const previous = this.loadSyncMeta(uid);
     const meta: SyncState = {
-      ...this.loadSyncMeta(uid),
+      ...previous,
       status: deadCount > 0 ? 'ERROR' : 'OFFLINE_QUEUED',
       pendingCount: queue.length + deadCount,
       deadLetterCount: deadCount,
+      lastError: deadCount > 0 ? previous.lastError : '',
       localOnlyMode: ws.localOnlyPrivacyMode
     };
     this.saveSyncMeta(meta, uid);
-    return meta;
+    return this.loadSyncMeta(uid);
   }
 
   clearAccountData(uid?: string): void {
@@ -287,6 +532,7 @@ export class DesktopVaultStore {
     ]) {
       if (fs.existsSync(f)) fs.unlinkSync(f);
     }
+    this.sessionSyncErrors.delete(normalizeScopeUid(uid));
     this.saveAuthSession(null);
   }
 

@@ -128,6 +128,76 @@ test('DesktopVaultStore encrypts secrets, isolates UID queues, quarantines corru
   }
 });
 
+test('DesktopVaultStore reconciles stale cached ERROR across restart, offline, recovery, dead letters, and quarantine', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sora-win-sync-test-'));
+  try {
+    const writer = new DesktopVaultStore(dir);
+    assert.equal(writer.loadSyncMeta('uid_sync').status, 'IDLE');
+
+    // Existing workspace data remains intact while sync metadata changes.
+    const ws = writer.loadWorkspace('uid_sync');
+    ws.language = 'ar';
+    ws.aiConfig.ollamaModel = 'persisted-model';
+    writer.saveWorkspace(ws, 'uid_sync');
+
+    // Live in-session failure stays visible until recovery or restart.
+    const liveErr = writer.recordSyncFailure('network down', 'uid_sync');
+    assert.equal(liveErr.status, 'ERROR');
+    assert.match(liveErr.lastError, /network down/);
+    assert.equal(writer.loadSyncMeta('uid_sync').status, 'ERROR');
+
+    // Simulated restart: cached ERROR with zero pending/dead work is stale and clears.
+    const restarted = new DesktopVaultStore(dir);
+    assert.equal(restarted.loadSyncMeta('uid_sync').status, 'IDLE');
+    assert.equal(restarted.loadSyncMeta('uid_sync').lastError, '');
+    const reloadedWs = restarted.loadWorkspace('uid_sync');
+    assert.equal(reloadedWs.language, 'ar');
+    assert.equal(reloadedWs.aiConfig.ollamaModel, 'persisted-model');
+
+    const op = { id: 'op_sync_1', opType: 'UPSERT_NOTE' as const, entityId: 'n_sync_1', payloadJson: '{}', createdAtMillis: 1, attempts: 0, lastError: '' };
+    const queued = restarted.enqueueOperation(op, 'uid_sync');
+    assert.equal(queued.status, 'OFFLINE_QUEUED');
+    assert.equal(queued.pendingCount, 1);
+    assert.equal(restarted.recordSyncFailure('token expired', 'uid_sync').status, 'ERROR');
+    assert.equal(restarted.loadSyncMeta('uid_sync').status, 'ERROR');
+
+    // Successful queue drain yields SYNCED and clears the previous failure.
+    restarted.saveQueue([], 'uid_sync');
+    const synced = restarted.recordSyncSuccess('uid_sync', 0, false);
+    assert.equal(synced.status, 'SYNCED');
+    assert.equal(synced.pendingCount, 0);
+    assert.equal(synced.lastError, '');
+    assert.equal(restarted.loadSyncMeta('uid_sync').status, 'SYNCED');
+    assert.equal(restarted.loadWorkspace('uid_sync').language, 'ar');
+
+    // Dead letters remain a genuine ERROR across restart and requeue to OFFLINE_QUEUED.
+    restarted.saveDeadLetters([{ ...op, id: 'op_dead', entityId: 'n_dead', attempts: 4, lastError: '500 down' }], 'uid_sync');
+    const deadMeta = restarted.loadSyncMeta('uid_sync');
+    assert.equal(deadMeta.status, 'ERROR');
+    assert.equal(deadMeta.deadLetterCount, 1);
+    const deadRestart = new DesktopVaultStore(dir);
+    assert.equal(deadRestart.loadSyncMeta('uid_sync').status, 'ERROR');
+    assert.equal(deadRestart.requeueDeadLetters('uid_sync'), 1);
+    assert.equal(deadRestart.loadSyncMeta('uid_sync').status, 'OFFLINE_QUEUED');
+    deadRestart.saveQueue([], 'uid_sync');
+    assert.equal(deadRestart.recordSyncSuccess('uid_sync', 2, false).status, 'CONFLICT_RESOLVED');
+
+    // Corrupt queue quarantine warning is sticky across restarts and sync attempts.
+    fs.writeFileSync(path.join(dir, 'sync_queue_uid_bad.json'), '{broken', 'utf8');
+    const corruptStore = new DesktopVaultStore(dir);
+    assert.deepEqual(corruptStore.loadQueue('uid_bad'), []);
+    assert.equal(corruptStore.loadSyncMeta('uid_bad').status, 'ERROR');
+    assert.equal(corruptStore.loadSyncMeta('uid_bad').stickyError, true);
+    const corruptRestart = new DesktopVaultStore(dir);
+    assert.equal(corruptRestart.loadSyncMeta('uid_bad').status, 'ERROR');
+    assert.equal(corruptRestart.loadSyncMeta('uid_bad').stickyError, true);
+    assert.equal(corruptRestart.recordSyncSuccess('uid_bad', 0, false).status, 'ERROR');
+    assert.equal(corruptRestart.clearTransientSyncError('uid_bad').status, 'ERROR');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('Electron BrowserWindow enforces security flags, will-navigate block, and IPC validators reject unauthorized inputs', () => {
   const mainSource = fs.readFileSync(path.join(__dirname, '../../src/main/main.ts'), 'utf8');
   assert.ok(mainSource.includes('contextIsolation: true'));
@@ -465,4 +535,9 @@ test('Desktop Firebase client exchanges Google ID token into a Firebase session 
   assert.ok(preloadSource.includes("'sora:authSignInGoogle'"));
   assert.ok(preloadSource.includes("authSignInGoogle: () => ipcRenderer.invoke('sora:authSignInGoogle')"));
   assert.ok(rendererSource.includes('authSignInGoogle(): Promise<{ uid: string; email: string; displayName: string }>'));
+  assert.ok(mainSource.includes("ipcMain.handle('sora:getSyncState'"));
+  assert.ok(preloadSource.includes("'sora:getSyncState'"));
+  assert.ok(preloadSource.includes("getSyncState: () => ipcRenderer.invoke('sora:getSyncState')"));
+  assert.ok(rendererSource.includes('getSyncState(): Promise<{ status: string; pendingCount: number'));
+  assert.ok(rendererSource.includes('await refreshSyncState();'));
 });

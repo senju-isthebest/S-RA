@@ -525,4 +525,93 @@ describe('SŌRA Web PWA', () => {
     expect(validateOllamaEndpoint('https://[fd00::1]:11434').valid).toBe(false);
     expect(validateOllamaEndpoint('https://[fe80::1]:11434').valid).toBe(false);
   });
+
+  it('reconciles stale cached ERROR badges across restart, offline, recovery, and dead-letter flows without losing data', async () => {
+    const localBackend = createMemoryStorage();
+    const sessionBackend = createMemoryStorage();
+    const writer = new OfflineWorkspaceStore(localBackend, sessionBackend);
+
+    // Fresh state is IDLE, and existing workspace data stays untouched by sync metadata.
+    expect(writer.loadSyncMeta('uid_sync').status).toBe('IDLE');
+    const existing = defaultWorkspaceState();
+    existing.books = [parseUploadedTextBook('Persisted Book', 'Math', 'Chapter 1 Algebra').book];
+    writer.saveWorkspace(existing, 'uid_sync');
+
+    // A genuine in-session failure is visible immediately and persisted while active.
+    const liveErr = writer.recordSyncFailure('network down', 'uid_sync');
+    expect(liveErr.status).toBe('ERROR');
+    expect(liveErr.lastError).toMatch(/network down/);
+    expect(writer.loadSyncMeta('uid_sync').status).toBe('ERROR');
+
+    // Simulated app restart: cached ERROR with zero pending/dead work is stale and clears,
+    // while existing workspace data is preserved.
+    const restarted = new OfflineWorkspaceStore(localBackend, sessionBackend);
+    expect(restarted.loadSyncMeta('uid_sync').status).toBe('IDLE');
+    expect(restarted.loadSyncMeta('uid_sync').lastError).toBe('');
+    expect(restarted.loadWorkspace('uid_sync').books.map((b) => b.title)).toEqual(['Persisted Book']);
+
+    const op = { id: 'op_sync_1', opType: 'UPSERT_NOTE' as const, entityId: 'n_sync_1', payloadJson: '{}', createdAtMillis: 1, attempts: 0, lastError: '' };
+    restarted.enqueueOperation(op, 'uid_sync');
+    expect(restarted.loadSyncMeta('uid_sync').status).toBe('OFFLINE_QUEUED');
+
+    const offline = await flushSyncQueueWithRetry(restarted, async () => {}, false, false, 2, 'uid_sync');
+    expect(offline.status).toBe('OFFLINE_QUEUED');
+    expect(offline.pendingCount).toBe(1);
+    expect(offline.lastError).toBe('');
+    expect(restarted.loadSyncMeta('uid_sync').status).toBe('OFFLINE_QUEUED');
+
+    restarted.recordSyncFailure('token expired', 'uid_sync');
+    expect(restarted.loadSyncMeta('uid_sync').status).toBe('ERROR');
+    const ok = await flushSyncQueueWithRetry(restarted, async () => {}, true, false, 2, 'uid_sync');
+    expect(ok.status).toBe('SYNCED');
+    expect(ok.pendingCount).toBe(0);
+    expect(ok.lastError).toBe('');
+    expect(restarted.loadSyncMeta('uid_sync').status).toBe('SYNCED');
+    expect(restarted.loadWorkspace('uid_sync').books.map((b) => b.title)).toEqual(['Persisted Book']);
+
+    // Exhausted retries become dead letters: genuine current failure stays visible across restart.
+    restarted.enqueueOperation({ ...op, id: 'op_sync_2', entityId: 'n_sync_2' }, 'uid_sync');
+    const dead = await flushSyncQueueWithRetry(
+      restarted,
+      async () => {
+        throw new Error('500 server down');
+      },
+      true,
+      false,
+      2,
+      'uid_sync'
+    );
+    expect(dead.status).toBe('ERROR');
+    expect(dead.deadLetterCount).toBe(1);
+    expect(dead.lastError).toMatch(/500 server down/);
+
+    const restartedWithDead = new OfflineWorkspaceStore(localBackend, sessionBackend);
+    expect(restartedWithDead.loadSyncMeta('uid_sync').status).toBe('ERROR');
+    expect(restartedWithDead.loadSyncMeta('uid_sync').deadLetterCount).toBe(1);
+    expect(restartedWithDead.requeueDeadLetters('uid_sync')).toBe(1);
+    expect(restartedWithDead.loadSyncMeta('uid_sync').status).toBe('OFFLINE_QUEUED');
+    const okAfterRetry = await flushSyncQueueWithRetry(restartedWithDead, async () => {}, true, false, 2, 'uid_sync');
+    expect(okAfterRetry.status).toBe('SYNCED');
+    expect(okAfterRetry.pendingCount).toBe(0);
+
+    const conflictResolved = restartedWithDead.recordSyncSuccess('uid_sync', 2, false);
+    expect(conflictResolved.status).toBe('CONFLICT_RESOLVED');
+    expect(conflictResolved.lastError).toBe('');
+  });
+
+  it('keeps quarantine warnings sticky across restart while clearing stale errors', () => {
+    const localBackend = createMemoryStorage();
+    const sessionBackend = createMemoryStorage();
+    localBackend.setItem('sora_web_sync_queue_v2_uid_bad', '{broken');
+    const store = new OfflineWorkspaceStore(localBackend, sessionBackend);
+    expect(store.loadQueue('uid_bad')).toEqual([]);
+    expect(store.loadSyncMeta('uid_bad').status).toBe('ERROR');
+    expect(store.loadSyncMeta('uid_bad').stickyError).toBe(true);
+
+    const restarted = new OfflineWorkspaceStore(localBackend, sessionBackend);
+    expect(restarted.loadSyncMeta('uid_bad').status).toBe('ERROR');
+    expect(restarted.loadSyncMeta('uid_bad').stickyError).toBe(true);
+    expect(restarted.recordSyncSuccess('uid_bad', 0, false).status).toBe('ERROR');
+    expect(restarted.clearTransientSyncError('uid_bad').status).toBe('ERROR');
+  });
 });

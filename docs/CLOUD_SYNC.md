@@ -46,6 +46,16 @@ users/{uid}                   # Root user profile fields (userId, displayName, s
 - **Preferences (`shouldApplyRemotePreferences`)**: Remote preferences override local settings only when `remote.clientUpdatedAtMillis > local.updatedAtMillis`.
 - **Page Hydration (`hydrateMissingBookPages`)**: Opening a synced book on a second device with empty local pages automatically restores `BookPageDoc`s from `users/{uid}/books/{bookId}/pages` into local storage.
 
+## Sync Status Reconciliation (Web & Windows Desktop)
+
+Web (`web/src/storage/offlineStore.ts`) and Windows desktop (`windows/src/main/vaultStore.ts`, exposed through `sora:getSyncState`) reconcile persisted sync metadata with the actual queue and dead-letter state whenever status is loaded or saved:
+
+- Cached `ERROR`, `OFFLINE_QUEUED`, or `SYNCING` metadata with zero pending and dead-letter work clears to `IDLE`, preventing stale failure badges after restart, offline recovery, or successful sync.
+- Active dead letters and failures recorded in the current session keep `ERROR` visible.
+- A corrupted queue file is quarantined rather than discarded and records a sticky `ERROR` that stays visible across restarts and successful sync attempts.
+- Successful sync clears transient errors and records `SYNCED` (or `CONFLICT_RESOLVED`); local-only mode leaves edits queued locally without uploading.
+- The Windows renderer refreshes the displayed status on startup, auth changes, local saves/note/book mutations, Sync Now, and dead-letter retry.
+
 ## Deployment configuration note
 
 The Firestore database ID is configured in the root `firebase.json`. Web and Windows example environment files should use the same database ID as that Firebase CLI configuration. If you deploy to a different Firebase project, verify its actual database ID in the Firebase/Google Cloud console and update `firebase.json` and the client environment values together; do not assume a database named `(default)` or `sora-db` exists. The Firebase Web API key is a client configuration value, not an Admin/service-account credential. Never put service-account JSON or private keys in Vite environment variables.
