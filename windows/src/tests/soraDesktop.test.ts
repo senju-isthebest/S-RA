@@ -248,7 +248,7 @@ test('FirebaseDesktopClient fails closed without auth/config and supports real R
       if (s.includes(':commit')) {
         return new Response(JSON.stringify({ writeResults: [{}] }), { status: 200 });
       }
-      return new Response(JSON.stringify({ documents: [] }), { status: 200 });
+      return new Response('[]', { status: 200 });
     }
   );
 
@@ -259,6 +259,7 @@ test('FirebaseDesktopClient fails closed without auth/config and supports real R
   await client.pushOperation({ ...op, payloadJson: JSON.stringify({ title: 'Note 1', contentMarkdown: 'Hi' }) }, session);
   const pulled = await client.pullWorkspace(session);
   assert.deepEqual(pulled.books, []);
+  assert.ok(calls.includes('POST https://firestore.googleapis.com/v1/projects/demo-proj/databases/db1/documents/users/u_desk:runQuery'));
   const del = await client.deleteAllCloudUserData(session);
   assert.equal(del.ok, true);
 });
