@@ -46,7 +46,7 @@ users/{uid}                   # Root user profile fields (userId, displayName, s
 - **Preferences (`shouldApplyRemotePreferences`)**: Remote preferences override local settings only when `remote.clientUpdatedAtMillis > local.updatedAtMillis`.
 - **Page Hydration (`hydrateMissingBookPages`)**: Opening a synced book on a second device with empty local pages automatically restores `BookPageDoc`s from `users/{uid}/books/{bookId}/pages` into local storage.
 
-## Sync Status Reconciliation (Web & Windows Desktop)
+## Sync Status Reconciliation (Android, Web & Windows Desktop)
 
 Web (`web/src/storage/offlineStore.ts`) and Windows desktop (`windows/src/main/vaultStore.ts`, exposed through `sora:getSyncState`) reconcile persisted sync metadata with the actual queue and dead-letter state whenever status is loaded or saved:
 
@@ -55,6 +55,12 @@ Web (`web/src/storage/offlineStore.ts`) and Windows desktop (`windows/src/main/v
 - A corrupted queue file is quarantined rather than discarded and records a sticky `ERROR` that stays visible across restarts and successful sync attempts.
 - Successful sync clears transient errors and records `SYNCED` (or `CONFLICT_RESOLVED`); local-only mode leaves edits queued locally without uploading.
 - The Windows renderer refreshes the displayed status on startup, auth changes, local saves/note/book mutations, Sync Now, and dead-letter retry.
+
+Android (`app/src/main/java/com/example/data/sync/CloudSyncManager.kt`) derives `SyncState.status` directly from the on-disk queue and connectivity instead of persisting a cached status, so stale `ERROR`/`OFFLINE_QUEUED`/`SYNCING` badges cannot survive a restart:
+
+- Transient failures stay `ERROR` for the current session and clear to `SYNCED` after a successful flush; a restart with pending work shows `OFFLINE_QUEUED`, and an empty recovered queue returns to `IDLE`.
+- A corrupted queue file is quarantined and its warning is persisted to `filesDir/sync/sticky_error_<uid>.json`, keeping `ERROR` visible across restarts and successful sync attempts until local app data is cleared.
+- Android 1.0.2 (versionCode 3) includes this parity update; it was verified with unit/Robolectric tests and a signed release build, not on a physical device.
 
 ## Deployment configuration note
 
