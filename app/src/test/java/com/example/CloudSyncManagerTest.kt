@@ -304,6 +304,141 @@ class CloudSyncManagerTest {
     }
 
     @Test
+    fun `corrupt queue quarantine persists sticky error across restart and successful sync`() = runTest {
+        val dir = tempFolder.newFolder("sticky_quarantine_test")
+        val backend = FakeSyncBackend()
+        val processor = docProcessor()
+        val online = object : NetworkConnectivityProvider {
+            override fun isOnline(): Boolean = true
+        }
+        val syncDir = java.io.File(dir, "sync").apply { mkdirs() }
+        java.io.File(syncDir, "queue_user_sticky.json").writeText("{not-valid-json", Charsets.UTF_8)
+
+        val manager = CloudSyncManager(
+            uid = "user_sticky",
+            filesDir = dir,
+            backend = backend,
+            documentProcessor = processor,
+            connectivityProvider = online,
+            delayFn = {}
+        )
+        assertEquals(SyncStatus.ERROR, manager.syncState.value.status)
+        assertTrue(manager.syncState.value.stickyError)
+        assertTrue(manager.syncState.value.lastError.contains("quarantined", ignoreCase = true))
+        val stickyMessage = manager.syncState.value.lastError
+
+        val restarted = CloudSyncManager(
+            uid = "user_sticky",
+            filesDir = dir,
+            backend = backend,
+            documentProcessor = processor,
+            connectivityProvider = online,
+            delayFn = {}
+        )
+        assertEquals(SyncStatus.ERROR, restarted.syncState.value.status)
+        assertTrue(restarted.syncState.value.stickyError)
+        assertEquals(stickyMessage, restarted.syncState.value.lastError)
+
+        val res = restarted.enqueueOrRun(
+            OfflineSyncOperation(
+                opType = SyncOpType.UPDATE_BOOK_FIELDS,
+                entityId = "book_after_corrupt",
+                payloadJson = """{"currentPage":7}"""
+            ),
+            localOnlyPrivacyMode = false
+        )
+        assertTrue(res.isSuccess)
+        assertEquals(1, backend.pushedFieldUpdates.size)
+        assertEquals("book_after_corrupt", backend.pushedFieldUpdates.first().first)
+        assertEquals(SyncStatus.ERROR, restarted.syncState.value.status)
+        assertTrue(restarted.syncState.value.stickyError)
+        assertEquals(0, restarted.syncState.value.pendingCount)
+        assertEquals(stickyMessage, restarted.syncState.value.lastError)
+
+        val afterFlush = restarted.flushPendingQueue(localOnlyPrivacyMode = false)
+        assertTrue(afterFlush.isSuccess)
+        assertEquals(SyncStatus.ERROR, restarted.syncState.value.status)
+        assertTrue(restarted.syncState.value.stickyError)
+        assertEquals(stickyMessage, restarted.syncState.value.lastError)
+
+        val restartedAgain = CloudSyncManager(
+            uid = "user_sticky",
+            filesDir = dir,
+            backend = backend,
+            documentProcessor = processor,
+            connectivityProvider = online,
+            delayFn = {}
+        )
+        assertEquals(SyncStatus.ERROR, restartedAgain.syncState.value.status)
+        assertTrue(restartedAgain.syncState.value.stickyError)
+    }
+
+    @Test
+    fun `transient failure clears after successful recovery and does not leave stale error on restart`() = runTest {
+        val dir = tempFolder.newFolder("transient_recovery_test")
+        val processor = docProcessor()
+        val online = object : NetworkConnectivityProvider {
+            override fun isOnline(): Boolean = true
+        }
+        val failingBackend = FakeSyncBackend(failUpdateTimes = 99)
+        val manager = CloudSyncManager(
+            uid = "user_transient",
+            filesDir = dir,
+            backend = failingBackend,
+            documentProcessor = processor,
+            connectivityProvider = online,
+            delayFn = {}
+        )
+
+        val failed = manager.enqueueOrRun(
+            OfflineSyncOperation(
+                opType = SyncOpType.UPDATE_BOOK_FIELDS,
+                entityId = "book_retry",
+                payloadJson = """{"currentPage":9}"""
+            ),
+            localOnlyPrivacyMode = false
+        )
+        assertTrue(failed.isFailure)
+        assertEquals(SyncStatus.ERROR, manager.syncState.value.status)
+        assertFalse(manager.syncState.value.stickyError)
+        assertEquals(1, manager.syncState.value.pendingCount)
+        assertTrue(manager.syncState.value.lastError.isNotBlank())
+
+        val recoveredBackend = FakeSyncBackend()
+        val restarted = CloudSyncManager(
+            uid = "user_transient",
+            filesDir = dir,
+            backend = recoveredBackend,
+            documentProcessor = processor,
+            connectivityProvider = online,
+            delayFn = {}
+        )
+        assertEquals(SyncStatus.OFFLINE_QUEUED, restarted.syncState.value.status)
+        assertFalse(restarted.syncState.value.stickyError)
+        assertEquals(1, restarted.syncState.value.pendingCount)
+
+        val recovered = restarted.flushPendingQueue(localOnlyPrivacyMode = false)
+        assertTrue(recovered.isSuccess)
+        assertEquals(SyncStatus.SYNCED, restarted.syncState.value.status)
+        assertEquals("", restarted.syncState.value.lastError)
+        assertFalse(restarted.syncState.value.stickyError)
+        assertEquals(0, restarted.syncState.value.pendingCount)
+        assertEquals(1, recoveredBackend.pushedFieldUpdates.size)
+
+        val cleanRestart = CloudSyncManager(
+            uid = "user_transient",
+            filesDir = dir,
+            backend = recoveredBackend,
+            documentProcessor = processor,
+            connectivityProvider = online,
+            delayFn = {}
+        )
+        assertEquals(SyncStatus.IDLE, cleanRestart.syncState.value.status)
+        assertEquals("", cleanRestart.syncState.value.lastError)
+        assertFalse(cleanRestart.syncState.value.stickyError)
+    }
+
+    @Test
     fun `submit exam sync queues and executes offline-created exams with full create fields`() = runTest {
         val dir = tempFolder.newFolder("offline_exam_sync")
         val backend = FakeSyncBackend()

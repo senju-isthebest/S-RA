@@ -70,6 +70,14 @@ gradle :app:verifyReleaseGoogleServicesResources :app:assembleRelease --no-daemo
 
 The build fails if `app/google-services.json` is missing/invalid, package mismatches, Web OAuth client is missing, or generated `default_web_client_id` is absent.
 
+## v1.0.2 Android Release Status
+
+- **Version:** `versionName = "1.0.2"`, `versionCode = 3` in `app/build.gradle.kts` (upgraded from v1.0.1 / code 2). The v1.0.1 tag, release, and APK remain untouched.
+- **Source parity with v1.0.2 (`main`):** Android shares no code with the Web or Windows clients, so the stale-badge fix in those clients did not apply directly. Android never persisted a cached `SyncStatus` (state is derived from the on-disk queue), so the stale cached `ERROR` bug was not present. The applicable parity change is in `CloudSyncManager`: quarantined corrupt queues now persist a sticky `ERROR` warning in `filesDir/sync/sticky_error_<uid>.json` that survives restarts and successful flushes, while transient failures still clear to `SYNCED` on recovery and an empty recovered queue restarts as `IDLE`.
+- **Tests:** `gradle :app:testDebugUnitTest` covers the new sticky-quarantine restart/sync test and transient-failure recovery test alongside the existing sync, conflict, privacy, and exam-queue tests.
+- **Build/sign:** Signed with the existing AI Studio `release` signing configuration (`upload` key alias) after `:app:verifyReleaseGoogleServicesResources`, via `:app:assembleRelease`; the signed APK is attached to the v1.0.2 GitHub release as `app-release.apk`.
+- **Verification boundary:** No physical Android device or emulator UI test was performed for v1.0.2. Real-device install, Google Sign-In, live Firestore sync, and R8 runtime checks remain the owner's manual verification.
+
 ## Remaining Manual Hardware Verification
 
 1. Install `:app:assembleRelease` APK on a physical Android device or Play Internal Testing track and verify R8 startup, Firestore real-time listeners, and JSON serialization.

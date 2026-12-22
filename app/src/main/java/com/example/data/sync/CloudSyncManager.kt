@@ -63,7 +63,8 @@ data class SyncState(
     val lastSyncedAtMillis: Long = 0L,
     val lastError: String = "",
     val isOnline: Boolean = true,
-    val localOnlyMode: Boolean = false
+    val localOnlyMode: Boolean = false,
+    val stickyError: Boolean = false
 )
 
 interface NetworkConnectivityProvider {
@@ -222,22 +223,28 @@ class CloudSyncManager(
     private val mutex = Mutex()
     private val syncDir = File(filesDir, "sync").apply { mkdirs() }
     private val queueFile = File(syncDir, "queue_${InputValidator.sanitizeFileName(uid, "user")}.json")
+    private val stickyErrorFile = File(syncDir, "sticky_error_${InputValidator.sanitizeFileName(uid, "user")}.json")
 
     private val _syncState = MutableStateFlow(SyncState())
     val syncState: StateFlow<SyncState> = _syncState.asStateFlow()
+    private var stickyErrorMessage: String? = null
 
     init {
         require(uid.isNotBlank()) { "Authenticated UID cannot be blank for CloudSyncManager." }
+        stickyErrorMessage = loadStickyErrorLocked()
         val (initial, loadErr) = loadQueueLockedWithStatus()
+        val sticky = stickyErrorMessage
         _syncState.value = SyncState(
             status = when {
+                sticky != null -> SyncStatus.ERROR
                 loadErr != null -> SyncStatus.ERROR
                 initial.isEmpty() -> SyncStatus.IDLE
                 else -> SyncStatus.OFFLINE_QUEUED
             },
             pendingCount = initial.size,
-            lastError = loadErr.orEmpty(),
-            isOnline = connectivityProvider.isOnline()
+            lastError = sticky ?: loadErr.orEmpty(),
+            isOnline = connectivityProvider.isOnline(),
+            stickyError = sticky != null
         )
     }
 
@@ -257,15 +264,18 @@ class CloudSyncManager(
             }
             current.add(op)
             saveQueueLocked(current)
+            val sticky = stickyErrorMessage
             _syncState.value = _syncState.value.copy(
                 pendingCount = current.size,
                 localOnlyMode = localOnlyPrivacyMode,
                 isOnline = connectivityProvider.isOnline(),
-                status = if (localOnlyPrivacyMode || !connectivityProvider.isOnline()) {
-                    SyncStatus.OFFLINE_QUEUED
-                } else {
-                    _syncState.value.status
-                }
+                status = when {
+                    sticky != null -> SyncStatus.ERROR
+                    localOnlyPrivacyMode || !connectivityProvider.isOnline() -> SyncStatus.OFFLINE_QUEUED
+                    else -> _syncState.value.status
+                },
+                lastError = sticky ?: _syncState.value.lastError,
+                stickyError = sticky != null
             )
         }
         return if (localOnlyPrivacyMode || !connectivityProvider.isOnline()) {
@@ -282,43 +292,57 @@ class CloudSyncManager(
         val online = connectivityProvider.isOnline()
         if (localOnlyPrivacyMode) {
             val count = loadQueueLocked().size
+            val sticky = stickyErrorMessage
             _syncState.value = _syncState.value.copy(
-                status = SyncStatus.OFFLINE_QUEUED,
+                status = if (sticky != null) SyncStatus.ERROR else SyncStatus.OFFLINE_QUEUED,
                 pendingCount = count,
                 localOnlyMode = true,
-                isOnline = online
+                isOnline = online,
+                lastError = sticky ?: _syncState.value.lastError,
+                stickyError = sticky != null
             )
             return Result.success(Unit)
         }
         if (!online) {
             val count = loadQueueLocked().size
+            val sticky = stickyErrorMessage
             _syncState.value = _syncState.value.copy(
-                status = if (count > 0) SyncStatus.OFFLINE_QUEUED else SyncStatus.IDLE,
+                status = when {
+                    sticky != null -> SyncStatus.ERROR
+                    count > 0 -> SyncStatus.OFFLINE_QUEUED
+                    else -> SyncStatus.IDLE
+                },
                 pendingCount = count,
                 isOnline = false,
-                localOnlyMode = false
+                localOnlyMode = false,
+                lastError = sticky ?: if (count > 0) _syncState.value.lastError else "",
+                stickyError = sticky != null
             )
             return Result.failure(IllegalStateException("Device offline; sync queued locally."))
         }
 
         val queue = loadQueueLocked().toMutableList()
         if (queue.isEmpty()) {
+            val sticky = stickyErrorMessage
             _syncState.value = _syncState.value.copy(
-                status = SyncStatus.SYNCED,
+                status = if (sticky != null) SyncStatus.ERROR else SyncStatus.SYNCED,
                 pendingCount = 0,
                 isOnline = true,
                 localOnlyMode = false,
-                lastError = ""
+                lastError = sticky.orEmpty(),
+                stickyError = sticky != null
             )
             return Result.success(Unit)
         }
 
+        val stickyBeforeSync = stickyErrorMessage
         _syncState.value = _syncState.value.copy(
-            status = SyncStatus.SYNCING,
+            status = if (stickyBeforeSync != null) SyncStatus.ERROR else SyncStatus.SYNCING,
             pendingCount = queue.size,
             isOnline = true,
             localOnlyMode = false,
-            lastError = ""
+            lastError = stickyBeforeSync.orEmpty(),
+            stickyError = stickyBeforeSync != null
         )
 
         val remaining = mutableListOf<OfflineSyncOperation>()
@@ -353,21 +377,35 @@ class CloudSyncManager(
         saveQueueLocked(remaining)
         return if (remaining.isEmpty()) {
             val now = System.currentTimeMillis()
-            _syncState.value = _syncState.value.copy(
-                status = SyncStatus.SYNCED,
-                pendingCount = 0,
-                lastSyncedAtMillis = now,
-                lastError = "",
-                isOnline = true
-            )
+            val sticky = stickyErrorMessage
+            _syncState.value = if (sticky != null) {
+                _syncState.value.copy(
+                    status = SyncStatus.ERROR,
+                    pendingCount = 0,
+                    lastError = sticky,
+                    isOnline = true,
+                    stickyError = true
+                )
+            } else {
+                _syncState.value.copy(
+                    status = SyncStatus.SYNCED,
+                    pendingCount = 0,
+                    lastSyncedAtMillis = now,
+                    lastError = "",
+                    isOnline = true,
+                    stickyError = false
+                )
+            }
             Result.success(Unit)
         } else {
             val errMsg = lastErr?.localizedMessage ?: "Pending sync items could not reach cloud."
+            val sticky = stickyErrorMessage
             _syncState.value = _syncState.value.copy(
                 status = SyncStatus.ERROR,
                 pendingCount = remaining.size,
-                lastError = errMsg,
-                isOnline = connectivityProvider.isOnline()
+                lastError = sticky ?: errMsg,
+                isOnline = connectivityProvider.isOnline(),
+                stickyError = sticky != null
             )
             Result.failure(lastErr ?: IllegalStateException(errMsg))
         }
@@ -416,9 +454,12 @@ class CloudSyncManager(
         if (hlConflict) conflicts++
 
         if (conflicts > 0) {
+            val sticky = stickyErrorMessage
             _syncState.value = _syncState.value.copy(
-                status = SyncStatus.CONFLICT_RESOLVED,
-                conflictsResolved = _syncState.value.conflictsResolved + conflicts
+                status = if (sticky != null) SyncStatus.ERROR else SyncStatus.CONFLICT_RESOLVED,
+                conflictsResolved = _syncState.value.conflictsResolved + conflicts,
+                lastError = sticky ?: _syncState.value.lastError,
+                stickyError = sticky != null
             )
         }
 
@@ -432,7 +473,13 @@ class CloudSyncManager(
 
     suspend fun clearLocalQueue() = mutex.withLock {
         if (queueFile.exists()) queueFile.delete()
-        _syncState.value = SyncState(isOnline = connectivityProvider.isOnline())
+        val sticky = stickyErrorMessage
+        _syncState.value = SyncState(
+            status = if (sticky != null) SyncStatus.ERROR else SyncStatus.IDLE,
+            lastError = sticky.orEmpty(),
+            stickyError = sticky != null,
+            isOnline = connectivityProvider.isOnline()
+        )
     }
 
     private suspend fun executeOperation(op: OfflineSyncOperation): Result<Unit> {
@@ -559,11 +606,45 @@ class CloudSyncManager(
                 Log.w(TAG, "Could not move corrupt sync queue to ${quarantine.name}", qe)
             }
             val msg = "Corrupt offline sync queue quarantined (${quarantine.name})."
-            _syncState.value = _syncState.value.copy(
-                status = SyncStatus.ERROR,
-                lastError = msg
-            )
+            persistStickyErrorLocked(msg)
             emptyList<OfflineSyncOperation>() to msg
+        }
+    }
+
+    private fun persistStickyErrorLocked(message: String) {
+        stickyErrorMessage = message
+        val payload = SoraJson.obj(
+            "message" to message,
+            "recordedAtMillis" to System.currentTimeMillis()
+        ).toJsonString().toByteArray(Charsets.UTF_8)
+        val tmp = File(syncDir, ".${stickyErrorFile.name}.${System.nanoTime()}.tmp")
+        try {
+            FileOutputStream(tmp).use { it.write(payload) }
+            if (stickyErrorFile.exists()) stickyErrorFile.delete()
+            if (!tmp.renameTo(stickyErrorFile)) {
+                stickyErrorFile.writeBytes(payload)
+                tmp.delete()
+            }
+        } catch (e: Exception) {
+            tmp.delete()
+            Log.e(TAG, "Failed to persist sticky sync error state", e)
+            return
+        }
+        _syncState.value = _syncState.value.copy(
+            status = SyncStatus.ERROR,
+            lastError = message,
+            stickyError = true
+        )
+    }
+
+    private fun loadStickyErrorLocked(): String? {
+        if (!stickyErrorFile.exists()) return null
+        return try {
+            val root = SoraJson.parseObject(stickyErrorFile.readText(Charsets.UTF_8))
+            root.str("message").ifBlank { null }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to read persisted sync error state", e)
+            null
         }
     }
 

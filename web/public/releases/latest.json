@@ -51,18 +51,18 @@
       "arch": "Android (APK)",
       "availability": "available",
       "name": "Android APK",
-      "downloadUrl": "https://github.com/senju-isthebest/S-RA/releases/download/v1.0.1/app-release.apk",
-      "version": "1.0.1",
+      "downloadUrl": "https://github.com/senju-isthebest/S-RA/releases/download/v1.0.2/app-release.apk",
+      "version": "1.0.2",
       "platform": "Android",
       "minOs": "Android 7.0+ (minSdk 24)",
-      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.1",
-      "note": "Android APK remains v1.0.1 from the prior release; no new Android build was produced and no Android signing or release settings were changed for v1.0.2. Interactive Google Sign-In and Firestore sync were not re-verified for Android in this pass.",
+      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.2",
+      "note": "Signed Android 1.0.2 APK (versionCode 3), built with the existing AI Studio release upload key. Source parity with v1.0.2: quarantined corrupt sync queues now persist a sticky ERROR warning across restarts and successful syncs, while transient failures clear on recovery. Verified with 61 Android unit/Robolectric tests and a signed release build; no physical Android device testing was performed for v1.0.2. SHA-256 and size verified against the published asset.",
       "installSteps": [
         "Download the APK from the official SORA download button.",
         "Allow install from a trusted source if Android prompts you.",
         "Open SORA and sign in."
       ],
-      "sha256": "F9D2ECA76BC5768FC93ACFA5F7C22096EA506AE21709BEB4A5504A739E54DEED"
+      "sha256": "E149B9D353F90F7D21DBA9F1DB9BF74974CFCD41F9F36FA5635E12F42D98CEB7"
     },
     {
       "fileSizeBytes": null,
@@ -128,5 +128,5 @@
   ],
   "channel": "stable",
   "product": "SORA",
-  "releaseDate": "2026-12-20"
+  "releaseDate": "2026-12-22"
 }
