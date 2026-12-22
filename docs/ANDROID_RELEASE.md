@@ -2,6 +2,8 @@
 
 This document summarizes the Android release configuration (Task 7) and the manual verification steps required prior to Google Play submission.
 
+For the free, up-to-50-device **Android Developer Console Limited Distribution** workflow (package-name eligibility, package registration, device authorization, APK verification, and Play Protect/Advanced Protection troubleshooting), see [`docs/android/LIMITED-DISTRIBUTION.md`](android/LIMITED-DISTRIBUTION.md).
+
 ## Release Build Configuration (`app/build.gradle.kts`)
 
 - **Application ID**: `com.aistudio.sora.kxmzqr`
