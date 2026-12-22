@@ -197,6 +197,8 @@ export interface SyncState {
   lastSyncedAtMillis: number;
   lastError: string;
   localOnlyMode: boolean;
+  /** True for a failure that must stay visible across restarts (e.g. quarantined corrupt queue). */
+  stickyError?: boolean;
 }
 
 export interface AuthSession {

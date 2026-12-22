@@ -146,6 +146,7 @@ function registerIpcHandlers(): void {
             }
             const session = await fbClient.signInWithGoogleIdToken(token.idToken, redirectUri);
             vault.saveAuthSession(session);
+            vault.clearTransientSyncError('guest');
             finish(null, { uid: session.uid, email: session.email, displayName: session.displayName });
           } catch (err) {
             try {
@@ -457,6 +458,7 @@ function registerIpcHandlers(): void {
     const creds = validateAuthCredentials(email, password);
     const session = await fbClient.signIn(creds.email, creds.password);
     vault.saveAuthSession(session);
+    vault.clearTransientSyncError('guest');
     return { uid: session.uid, email: session.email, displayName: session.displayName };
   });
 
@@ -464,6 +466,7 @@ function registerIpcHandlers(): void {
     const creds = validateAuthCredentials(email, password, displayName);
     const session = await fbClient.signUp(creds.email, creds.password, creds.displayName);
     vault.saveAuthSession(session);
+    vault.clearTransientSyncError('guest');
     return { uid: session.uid, email: session.email, displayName: session.displayName };
   });
 
@@ -477,7 +480,12 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('sora:authSignOut', () => {
     vault.saveAuthSession(null);
+    vault.clearTransientSyncError('guest');
     return true;
+  });
+
+  ipcMain.handle('sora:getSyncState', () => {
+    return vault.loadSyncMeta(vault.loadAuthSession()?.uid);
   });
 
   ipcMain.handle('sora:authDeleteAccount', async (_evt, confirmText: unknown) => {
@@ -506,36 +514,15 @@ function registerIpcHandlers(): void {
     const queue = vault.loadQueue(uid);
 
     if (ws.localOnlyPrivacyMode) {
-      const meta = {
-        ...vault.loadSyncMeta(uid),
-        status: queue.length > 0 ? ('OFFLINE_QUEUED' as const) : ('IDLE' as const),
-        pendingCount: queue.length,
-        localOnlyMode: true
-      };
-      vault.saveSyncMeta(meta, uid);
-      return meta;
+      return vault.recordSyncSuccess(uid, 0, true);
     }
 
     if (!isFirebaseDesktopConfigured(fbCfg)) {
-      const errMeta = {
-        ...vault.loadSyncMeta(uid),
-        status: 'ERROR' as const,
-        pendingCount: queue.length + vault.loadDeadLetters(uid).length,
-        lastError: 'CLOUD_NOT_CONFIGURED: Firebase desktop env vars missing.'
-      };
-      vault.saveSyncMeta(errMeta, uid);
-      return errMeta;
+      return vault.recordSyncFailure('CLOUD_NOT_CONFIGURED: Firebase desktop env vars missing.', uid);
     }
 
     if (!session) {
-      const errMeta = {
-        ...vault.loadSyncMeta(uid),
-        status: 'ERROR' as const,
-        pendingCount: queue.length + vault.loadDeadLetters(uid).length,
-        lastError: 'AUTH_REQUIRED: Sign in to sync with SŌRA Cloud.'
-      };
-      vault.saveSyncMeta(errMeta, uid);
-      return errMeta;
+      return vault.recordSyncFailure('AUTH_REQUIRED: Sign in to sync with SŌRA Cloud.', uid);
     }
 
     try {
@@ -588,32 +575,10 @@ function registerIpcHandlers(): void {
       }
       vault.saveWorkspace(mergedWs, fresh.uid);
 
-      const pendingCount = activeRemaining.length + dead.length;
-      const finalMeta = {
-        status:
-          pendingCount > 0
-            ? ('ERROR' as const)
-            : conflicts > 0
-              ? ('CONFLICT_RESOLVED' as const)
-              : ('SYNCED' as const),
-        pendingCount,
-        deadLetterCount: dead.length,
-        conflictsResolved: conflicts,
-        lastSyncedAtMillis: pendingCount === 0 ? Date.now() : vault.loadSyncMeta(fresh.uid).lastSyncedAtMillis,
-        lastError: pendingCount === 0 ? '' : (activeRemaining[0]?.lastError ?? dead[0]?.lastError ?? 'Sync failed'),
-        localOnlyMode: false
-      };
-      vault.saveSyncMeta(finalMeta, fresh.uid);
-      return finalMeta;
+      return vault.recordSyncSuccess(fresh.uid, conflicts, mergedWs.localOnlyPrivacyMode);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Cloud sync failed';
-      const errMeta = {
-        ...vault.loadSyncMeta(uid),
-        status: 'ERROR' as const,
-        lastError: msg
-      };
-      vault.saveSyncMeta(errMeta, uid);
-      return errMeta;
+      return vault.recordSyncFailure(msg, uid);
     }
   });
 }

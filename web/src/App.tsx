@@ -333,15 +333,17 @@ export default function App() {
       currentUid
     );
     const deadCount = store.loadDeadLetterQueue(currentUid).length;
+    const previous = store.loadSyncMeta(currentUid);
     const nextMeta = {
-      ...store.loadSyncMeta(currentUid),
+      ...previous,
       status: deadCount > 0 ? ('ERROR' as const) : ('OFFLINE_QUEUED' as const),
       pendingCount: queue.length + deadCount,
       deadLetterCount: deadCount,
+      lastError: deadCount > 0 ? previous.lastError : '',
       localOnlyMode: workspace.settings.localOnlyPrivacyMode
     };
     store.saveSyncMeta(nextMeta, currentUid);
-    setSyncState(nextMeta);
+    setSyncState(store.loadSyncMeta(currentUid));
   };
 
   const mergeWorkspaceStates = (
@@ -412,23 +414,19 @@ export default function App() {
       return;
     }
     if (!firebaseConfigured) {
-      const errState = {
-        ...store.loadSyncMeta(currentUid),
-        status: 'ERROR' as const,
-        lastError: 'Firebase web env vars are not configured; queued changes remain saved locally.'
-      };
-      store.saveSyncMeta(errState, currentUid);
+      const errState = store.recordSyncFailure(
+        'Firebase web env vars are not configured; queued changes remain saved locally.',
+        currentUid
+      );
       setSyncState(errState);
       setBanner(errState.lastError);
       return;
     }
     if (!authSession) {
-      const errState = {
-        ...store.loadSyncMeta(currentUid),
-        status: 'ERROR' as const,
-        lastError: 'Sign in first to sync queued changes with SŌRA Cloud.'
-      };
-      store.saveSyncMeta(errState, currentUid);
+      const errState = store.recordSyncFailure(
+        'Sign in first to sync queued changes with SŌRA Cloud.',
+        currentUid
+      );
       setSyncState(errState);
       setBanner(errState.lastError);
       return;
@@ -463,29 +461,28 @@ export default function App() {
         }
       }
 
-      const finalState = {
-        ...pushResult,
-        status:
-          pushResult.status === 'SYNCED' && conflicts > 0
-            ? ('CONFLICT_RESOLVED' as const)
-            : pushResult.status,
-        conflictsResolved: conflicts
-      };
+      const finalState =
+        isOnline && pushResult.status === 'SYNCED'
+          ? store.recordSyncSuccess(freshSession.uid, conflicts, workspace.settings.localOnlyPrivacyMode)
+          : {
+              ...pushResult,
+              status:
+                pushResult.status === 'SYNCED' && conflicts > 0
+                  ? ('CONFLICT_RESOLVED' as const)
+                  : pushResult.status,
+              conflictsResolved: conflicts,
+              lastError: pushResult.pendingCount === 0 ? '' : pushResult.lastError
+            };
       store.saveSyncMeta(finalState, freshSession.uid);
-      setSyncState(finalState);
+      setSyncState(store.loadSyncMeta(freshSession.uid));
       setBanner(
-        finalState.pendingCount === 0
+        finalState.pendingCount === 0 && finalState.status !== 'ERROR'
           ? `Cloud sync complete (${conflicts} conflict(s) reconciled).`
           : `Sync paused/failed: ${finalState.lastError || finalState.status}`
       );
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Cloud sync failed';
-      const errState = {
-        ...store.loadSyncMeta(currentUid),
-        status: 'ERROR' as const,
-        lastError: msg
-      };
-      store.saveSyncMeta(errState, currentUid);
+      const errState = store.recordSyncFailure(msg, currentUid);
       setSyncState(errState);
       setBanner(msg);
     }
@@ -506,18 +503,7 @@ export default function App() {
         mode === 'signup'
           ? await signUpWithEmail(authEmail, authPassword, authDisplayName, firebaseEnv)
           : await signInWithEmail(authEmail, authPassword, firebaseEnv);
-      const scopedLocal = store.loadWorkspace(session.uid);
-      store.saveAuthSession(session);
-      setAuthSession(session);
-      setAuthPassword('');
-      setPendingDeleteBookId(null);
-      setSyncState(store.loadSyncMeta(session.uid));
-      const remote = await pullWorkspaceFromFirestore(session, firebaseEnv);
-      const { merged } = mergeWorkspaceStates(scopedLocal, remote);
-      store.saveWorkspace(merged, session.uid);
-      setWorkspace(merged);
-      setSelectedBookId(merged.books[0]?.id ?? '');
-      setBanner(`Signed in as ${session.email}`);
+      await acceptAuthenticatedSession(session);
       navigate(getLoginDestination(routeLocation.search), true);
     } catch (err) {
       setBanner(err instanceof Error ? err.message : 'Authentication failed');
@@ -535,12 +521,17 @@ export default function App() {
     setSyncState(store.loadSyncMeta(session.uid));
     try {
       const remote = await pullWorkspaceFromFirestore(session, firebaseEnv);
-      const { merged } = mergeWorkspaceStates(scopedLocal, remote);
+      const { merged, conflicts } = mergeWorkspaceStates(scopedLocal, remote);
       store.saveWorkspace(merged, session.uid);
       setWorkspace(merged);
       setSelectedBookId(merged.books[0]?.id ?? '');
+      const nextSync = store.recordSyncSuccess(session.uid, conflicts, merged.settings.localOnlyPrivacyMode);
+      store.clearTransientSyncError('guest');
+      setSyncState(nextSync);
     } catch (err) {
-      setBanner(err instanceof Error ? `Signed in; cloud sync is unavailable: ${err.message}` : 'Signed in; cloud sync is unavailable.');
+      const msg = err instanceof Error ? err.message : 'Cloud sync failed';
+      setSyncState(store.recordSyncFailure(msg, session.uid));
+      setBanner(`Signed in; cloud sync is unavailable: ${msg}`);
       return;
     }
     setBanner(`Signed in as ${session.email}`);
@@ -569,6 +560,7 @@ export default function App() {
 
   const handleSignOut = () => {
     const guestState = store.loadWorkspace('guest');
+    const guestSync = store.clearTransientSyncError('guest');
     store.saveAuthSession(null);
     secretStore.clearAll();
     setGeminiKeyInput('');
@@ -577,7 +569,7 @@ export default function App() {
     setPendingDeleteBookId(null);
     setWorkspace(guestState);
     setSelectedBookId(guestState.books[0]?.id ?? '');
-    setSyncState(store.loadSyncMeta('guest'));
+    setSyncState(guestSync);
     setBanner('Signed out. Ephemeral session secrets cleared.');
     navigate('/login', true);
   };
@@ -601,7 +593,7 @@ export default function App() {
       setDeleteConfirmText('');
       setPendingDeleteBookId(null);
       setWorkspace(guestState);
-      setSyncState(store.loadSyncMeta('guest'));
+      setSyncState(store.clearTransientSyncError('guest'));
       setSelectedBookId(guestState.books[0]?.id ?? '');
       setBanner('Account and all cloud & local data permanently deleted.');
     } catch (err) {
@@ -1768,7 +1760,7 @@ export default function App() {
                   setAuthSession(null);
                   setPendingDeleteBookId(null);
                   setWorkspace(nextState);
-                  setSyncState(store.loadSyncMeta('guest'));
+                  setSyncState(store.clearTransientSyncError('guest'));
                   setSelectedBookId(nextState.books[0]?.id ?? '');
                 }}
               >

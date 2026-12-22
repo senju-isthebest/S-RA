@@ -16,6 +16,7 @@ interface SoraDesktopBridge {
   authSignInGoogle(): Promise<{ uid: string; email: string; displayName: string }>;
   authSignOut(): Promise<boolean>;
   authDeleteAccount(confirmText: string): Promise<boolean>;
+  getSyncState(): Promise<{ status: string; pendingCount: number; deadLetterCount?: number; lastError?: string; localOnlyMode?: boolean }>;
   retryDeadLetters(): Promise<number>;
   syncNow(): Promise<{ status: string; pendingCount: number; deadLetterCount?: number; lastError?: string }>;
   upsertNote(note: DesktopStudyNote): Promise<boolean>;
@@ -114,6 +115,34 @@ let cardFlipped = false;
 let isBusy = false;
 let authInfo = { configured: false, googleConfigured: false, signedIn: false, uid: '', email: '', displayName: '' };
 
+interface RendererSyncState {
+  status: string;
+  pendingCount: number;
+  deadLetterCount?: number;
+  lastError?: string;
+  localOnlyMode?: boolean;
+}
+
+function formatSyncState(s: RendererSyncState): string {
+  return `${s.status} (${s.pendingCount})${s.lastError ? ` - ${s.lastError}` : ''}`;
+}
+
+async function refreshSyncState(): Promise<void> {
+  const bridge = window.soraDesktop;
+  if (!bridge?.getSyncState) return;
+  try {
+    const meta = await bridge.getSyncState();
+    if (meta) syncOutput = formatSyncState(meta);
+  } catch {
+    // Keep the previous display value if status retrieval fails.
+  }
+}
+
+async function persistState(): Promise<void> {
+  await window.soraDesktop?.saveState(state);
+  await refreshSyncState();
+}
+
 function applyDir(): void {
   document.documentElement.lang = state.language;
   document.documentElement.dir = state.language === 'ar' ? 'rtl' : 'ltr';
@@ -172,7 +201,7 @@ function render(): void {
   enBtn.onclick = async () => {
     state.language = 'en';
     state.settingsUpdatedAtMillis = Date.now();
-    await window.soraDesktop?.saveState(state);
+    await persistState();
     render();
   };
   const arBtn = el('button', 'عربي', state.language === 'ar' ? 'active' : '') as HTMLButtonElement;
@@ -180,7 +209,7 @@ function render(): void {
   arBtn.onclick = async () => {
     state.language = 'ar';
     state.settingsUpdatedAtMillis = Date.now();
-    await window.soraDesktop?.saveState(state);
+    await persistState();
     render();
   };
   controls.append(enBtn, arBtn);
@@ -227,6 +256,7 @@ function render(): void {
           state = (await window.soraDesktop?.loadState()) ?? state;
           selectedBookId = res.book.id;
           activeTab = 'reader';
+          await refreshSyncState();
         }
       } finally {
         isBusy = false;
@@ -253,6 +283,7 @@ function render(): void {
           try {
             await window.soraDesktop?.deleteBook(b.id);
             state = (await window.soraDesktop?.loadState()) ?? state;
+            await refreshSyncState();
             if (selectedBookId === b.id) selectedBookId = state.books[0]?.id ?? '';
           } finally {
             isBusy = false;
@@ -285,14 +316,14 @@ function render(): void {
       prevBtn.disabled = currentBook.currentPage <= 1 || isBusy;
       prevBtn.onclick = async () => {
         currentBook.currentPage = Math.max(1, currentBook.currentPage - 1);
-        await window.soraDesktop?.saveState(state);
+        await persistState();
         render();
       };
       const nextBtn = el('button', isAr ? 'التالي' : 'Next') as HTMLButtonElement;
       nextBtn.disabled = currentBook.currentPage >= currentBook.totalPages || isBusy;
       nextBtn.onclick = async () => {
         currentBook.currentPage = Math.min(currentBook.totalPages, currentBook.currentPage + 1);
-        await window.soraDesktop?.saveState(state);
+        await persistState();
         render();
       };
       const isBookmarked = currentBook.bookmarkedPages.includes(currentBook.currentPage);
@@ -303,7 +334,7 @@ function render(): void {
         } else {
           currentBook.bookmarkedPages = [...currentBook.bookmarkedPages, currentBook.currentPage].sort((a, c) => a - c);
         }
-        await window.soraDesktop?.saveState(state);
+        await persistState();
         render();
       };
       pager.append(prevBtn, nextBtn, bmBtn);
@@ -415,7 +446,7 @@ function render(): void {
           state.flashcards = state.flashcards.map((c) => (c.id === updated.id ? updated : c));
           cardFlipped = false;
           cardIdx += 1;
-          await window.soraDesktop?.saveState(state);
+          await persistState();
           render();
         };
         fcBtns.append(rb);
@@ -441,7 +472,7 @@ function render(): void {
         nextReviewAtMillis: Date.now()
       };
       state.flashcards = [newCard, ...(state.flashcards ?? [])];
-      await window.soraDesktop?.saveState(state);
+      await persistState();
       render();
     };
     fcPanel.append(newFront, newBack, addCardBtn);
@@ -471,6 +502,7 @@ function render(): void {
         };
         await window.soraDesktop?.upsertNote(note);
         state = (await window.soraDesktop?.loadState()) ?? state;
+        await refreshSyncState();
       } finally {
         isBusy = false;
         render();
@@ -488,6 +520,7 @@ function render(): void {
         try {
           await window.soraDesktop?.deleteNote(n.id);
           state = (await window.soraDesktop?.loadState()) ?? state;
+          await refreshSyncState();
         } finally {
           isBusy = false;
           render();
@@ -509,7 +542,7 @@ function render(): void {
     privChk.onchange = async () => {
       state.localOnlyPrivacyMode = privChk.checked;
       state.settingsUpdatedAtMillis = Date.now();
-      await window.soraDesktop?.saveState(state);
+      await persistState();
       render();
     };
     privRow.append(privChk, el('span', isAr ? 'وضع الخصوصية المحلي فقط' : 'Local-Only Privacy Mode'));
@@ -539,7 +572,7 @@ function render(): void {
       state.aiConfig.ollamaModel = olModelIn.value.trim() || 'llama3.2:3b';
       state.aiConfig.geminiModel = gemModelIn.value.trim() || 'gemini-3-flash-preview';
       state.settingsUpdatedAtMillis = Date.now();
-      await window.soraDesktop?.saveState(state);
+      await persistState();
       statusBanner = isAr ? 'تم حفظ إعدادات الذكاء.' : 'AI configuration saved.';
       render();
     };
@@ -567,6 +600,7 @@ function render(): void {
             const profile = await window.soraDesktop?.authSignInGoogle();
             authInfo = (await window.soraDesktop?.authStatus()) ?? authInfo;
             state = (await window.soraDesktop?.loadState()) ?? state;
+            await refreshSyncState();
             selectedBookId = state.books[0]?.id ?? '';
             pendingDeleteBookId = null;
             statusBanner = `Signed in: ${profile?.email ?? authInfo.email}`;
@@ -605,6 +639,7 @@ function render(): void {
           await window.soraDesktop?.authSignIn(emailIn.value, passIn.value);
           authInfo = (await window.soraDesktop?.authStatus()) ?? authInfo;
           state = (await window.soraDesktop?.loadState()) ?? state;
+          await refreshSyncState();
           selectedBookId = state.books[0]?.id ?? '';
           pendingDeleteBookId = null;
           statusBanner = `Signed in: ${authInfo.email}`;
@@ -624,6 +659,7 @@ function render(): void {
           await window.soraDesktop?.authSignUp(emailIn.value, passIn.value, '');
           authInfo = (await window.soraDesktop?.authStatus()) ?? authInfo;
           state = (await window.soraDesktop?.loadState()) ?? state;
+          await refreshSyncState();
           selectedBookId = state.books[0]?.id ?? '';
           pendingDeleteBookId = null;
           statusBanner = `Account created: ${authInfo.email}`;
@@ -646,6 +682,7 @@ function render(): void {
           await window.soraDesktop?.authSignOut();
           authInfo = (await window.soraDesktop?.authStatus()) ?? authInfo;
           state = (await window.soraDesktop?.loadState()) ?? state;
+          await refreshSyncState();
           selectedBookId = state.books[0]?.id ?? '';
           pendingDeleteBookId = null;
         } finally {
@@ -664,6 +701,7 @@ function render(): void {
           await window.soraDesktop?.authDeleteAccount(delConf.value);
           authInfo = (await window.soraDesktop?.authStatus()) ?? authInfo;
           state = (await window.soraDesktop?.loadState()) ?? state;
+          await refreshSyncState();
           selectedBookId = state.books[0]?.id ?? '';
           pendingDeleteBookId = null;
           statusBanner = 'Account permanently deleted.';
@@ -685,9 +723,10 @@ function render(): void {
       try {
         const s = await window.soraDesktop?.syncNow();
         if (s) {
-          syncOutput = `${s.status} (${s.pendingCount})${s.lastError ? ` — ${s.lastError}` : ''}`;
+          syncOutput = formatSyncState(s);
           state = (await window.soraDesktop?.loadState()) ?? state;
         }
+        await refreshSyncState();
       } finally {
         isBusy = false;
         render();
@@ -696,6 +735,7 @@ function render(): void {
     const retryBtn = el('button', isAr ? 'إعادة محاولة المتعثرة' : 'Retry Dead Letters');
     retryBtn.onclick = async () => {
       const n = await window.soraDesktop?.retryDeadLetters();
+      await refreshSyncState();
       statusBanner = `Requeued ${n ?? 0} failed sync op(s).`;
       render();
     };
@@ -745,6 +785,7 @@ async function init(): Promise<void> {
   if (window.soraDesktop) {
     state = await window.soraDesktop.loadState();
     authInfo = await window.soraDesktop.authStatus();
+    await refreshSyncState();
     selectedBookId = state.books[0]?.id ?? '';
   }
   render();
