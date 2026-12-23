@@ -2,12 +2,14 @@
 
 Status as of **2026-12-23**. This document prepares the owner for Google's
 Android Developer Console **Limited Distribution** flow. No Google account,
-package registration, device authorization, Play Protect appeal, production
-deployment, or new app release was performed while preparing it. The last
-published Android artifact is v1.0.2; a signed **v1.0.3 release candidate
-(`versionCode` 4)** was built and verified locally on 2026-12-23 and is **not
-published**. See [`REMEDIATION-1.0.3.md`](REMEDIATION-1.0.3.md) for the full
-remediation and verification report.
+package registration, device authorization, Play Protect appeal, or Google
+Console action was performed. The signed **v1.0.3 (`versionCode` 4)** release
+was published on 2026-12-23 as the official GitHub release
+([`v1.0.3`](https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.3)) and
+advertised by the official SŌRA website (`https://s-ra.pages.dev/`); v1.0.2
+remains available as an older release. See
+[`REMEDIATION-1.0.3.md`](REMEDIATION-1.0.3.md) for the full remediation and
+verification report.
 
 Official references used:
 
@@ -98,8 +100,8 @@ Play, so this specific transfer restriction should not apply, but the
 | --- | --- |
 | Application ID / package name | `com.aistudio.sora.kxmzqr` |
 | App name | SŌRA |
-| Candidate version prepared for testing/registration | `1.0.3` (`versionCode` 4), local signed RC — not published |
-| Last published version | `1.0.2` (`versionCode` 3) |
+| Latest published version | `1.0.3` (`versionCode` 4), published on GitHub and the website |
+| Previous published version | `1.0.2` (`versionCode` 3), retained as an older release |
 | Signing certificate SHA-256 | `aea447b21fd92ae896f091fb65c8c636d04d20b7670db21616f141f473e3fa7f` |
 | Signing certificate DN | `CN=SORA Release, OU=SORA Mobile, O=SORA, C=US` |
 | Key algorithm / size | RSA 2048-bit |
@@ -147,8 +149,9 @@ not attempt to work around it; use the Console/support path.
 
 The signing identity above is unchanged. Use it for package registration and
 for every update. Do not choose a different version only to affect registration:
-the Console's package-name rules are the source of truth, and the v1.0.3 RC is
-not published until the owner approves publication.
+the Console's package-name rules are the source of truth. The published v1.0.3
+apk is the artifact to verify for testing and registration; Limited
+Distribution registration itself has not been attempted.
 
 ## 5. Artifact and signing verification
 
@@ -192,10 +195,22 @@ Never distribute an unsigned APK, a re-signed APK, or an APK whose SHA-256 does
 not match the published release. A different signing key would break updates
 and invalidate the registration.
 
-### 5.2 Local v1.0.3 signed release candidate (not published)
+### 5.2 Published v1.0.3 signed release (2026-12-23)
 
-Built and verified locally on **2026-12-23** with the unchanged release signing
-identity. It is not attached to any release, pushed, or published.
+Built and verified on **2026-12-23** with the unchanged release signing
+identity. The APK, AAB, and `SHA256SUMS.txt` are attached to the official
+GitHub release
+[`v1.0.3`](https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.3), and
+the website release manifest advertises the APK.
+
+- **APK path:** `app/build/outputs/apk/release/app-release.apk`
+- **APK size:** **7,077,776 bytes**
+- **APK SHA-256:** `C9C62DAA171095EFA152034D46B967210854CC1AE09F024D9A8A0FBE3D93ED38`
+- **Published APK URL:** `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.3/app-release.apk`
+- **AAB path:** `app/build/outputs/bundle/release/app-release.aab`
+- **AAB size:** **11,811,268 bytes**
+- **AAB SHA-256:** `82F8481C7417668FA598E41F20F1C3B7FE9BA01FF55A0832B27BDDEE5B3EFEAF`
+- **Published AAB URL:** `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.3/app-release.aab`
 
 - **APK path:** `app/build/outputs/apk/release/app-release.apk`
 - **APK size:** **7,077,776 bytes**
@@ -219,9 +234,11 @@ identity. It is not attached to any release, pushed, or published.
   64 unit tests pass; OSV querybatch reports 0 findings for 184 release
   coordinates and 230 unit-test coordinates.
 
-Never publish this RC unless the owner explicitly approves publication and the
-final file's hash matches the intended distribution record. The published
-v1.0.2 artifact remains untouched.
+The published v1.0.3 artifacts were downloaded from GitHub after publication and
+their SHA-256 hashes matched the values above. The published v1.0.2 artifact
+remains untouched. Never distribute an unsigned APK, a re-signed APK, or an APK
+whose SHA-256 does not match the published release. A different signing key
+would break updates and invalidate the registration.
 
 ## 6. Device authorization (up to 50 devices)
 
@@ -269,9 +286,9 @@ to enroll. Do not enroll other people's devices without their informed consent.
 
 **Android 7.0/7.1 compatibility status:** the published v1.0.2 APK used
 `java.time` and `java.util.Base64` APIs requiring API 26 unless desugared and
-was treated as **not validated for Android 7.x**. The local v1.0.3 RC enables
-core library desugaring, replaces the `java.util.Base64` fallback with pure
-Kotlin, preserves `minSdk = 24`, and clears all 30 `NewApi` Lint errors.
+was treated as **not validated for Android 7.x**. The published v1.0.3 release
+enables core library desugaring, replaces the `java.util.Base64` fallback with
+pure Kotlin, preserves `minSdk = 24`, and clears all 30 `NewApi` Lint errors.
 Runtime behavior on API 24/25 has **not** yet been confirmed on a physical
 device or emulator; test Android 7.x before relying on it for distribution.
 See sections 10 and 12.
@@ -464,7 +481,7 @@ no `android.util.Log` references.
 **Published v1.0.2 boundary:** the published v1.0.2 APK remains untouched and
 still contains the old transitive dependency graph and the old production
 logging behavior. Do not describe v1.0.2 as remediated; the fixes apply to the
-local, unpublished v1.0.3 RC.
+published v1.0.3 release.
 
 ## 11. Checks run and actual results
 
@@ -514,22 +531,23 @@ describe the published v1.0.2 baseline only.
    published before. Limited Distribution may reject it as an existing package.
    This is the critical external risk and cannot be resolved from the
    repository.
-2. **Android 7.0/7.1 runtime compatibility is not validated.** The v1.0.3 RC
-   enables core desugaring and replaces `java.util.Base64` with pure Kotlin,
-   with zero `NewApi` lint errors, but no API 24/25 device or emulator test has
-   been performed.
+2. **Android 7.0/7.1 runtime compatibility is not validated.** The published
+   v1.0.3 release enables core desugaring and replaces `java.util.Base64` with
+   pure Kotlin, with zero `NewApi` lint errors, but no API 24/25 device or
+   emulator test has been performed.
 3. **Play Protect classification is unconfirmed** without the exact message or
    screenshot. Advanced Protection is a separate device restriction.
 4. **App Check enforcement and deployed Firestore rules are unverified.**
 5. **No real-device, Google Sign-In, live Firestore, or R8 runtime test was
    performed** for v1.0.3 (or v1.0.2).
-6. **Local v1.0.3 RC is not published.** v1.0.2 remains the last published
-   Android artifact; no Console action, branch push, GitHub release edit, or
-   deployment was performed.
+6. **v1.0.3 is published on GitHub and the official website.** The release was
+   published on 2026-12-23 with the signed APK, AAB, and checksums; no Google
+   Developer Console, device authorization, or Play Protect action was
+   performed.
 7. **Published v1.0.2 still has the old transitive Guava advisory and the old
-   PII logging behavior.** Those are remediated only in the local v1.0.3 RC,
-   which awaits owner approval, device validation, and (if pursued) Limited
-   Distribution Console registration.
+   PII logging behavior.** Those are remediated in the published v1.0.3 release,
+   which still requires device validation and (if pursued) Limited Distribution
+   Console registration.
 
 ## 13. Manual owner actions
 
@@ -567,25 +585,24 @@ owner cannot truthfully provide.
    Protect incorrectly flags the app, use the official appeal page in section 8.
 10. In Firebase Console, confirm App Check enforcement for Firestore/Auth/
     Firebase AI and confirm the deployed Firestore rules match this repository.
-11. Approve publication of v1.0.3 only after the Console/device checks pass.
-    The local candidate hashes are recorded in section 5.2; if a release is
-    published later, record the exact distributed artifact hashes here and keep
-    the v1.0.2 record as historical. Do not publish the local RC without owner
-    approval.
+11. Validate the published v1.0.3 release on authorized devices and record the
+    exact distributed artifact hashes in section 5.2; keep the v1.0.2 record as
+    historical. Do not claim Limited Distribution registration until the
+    Console and device checks pass.
 12. Keep the existing release keystore and passwords backed up securely and
     offline. Never commit, upload, print, or share them.
 
 ## 14. Readiness verdict
 
-- **Artifact and signing integrity: READY.** The published v1.0.2 APK is signed
-  with the expected existing release certificate, passes v2 signature and
-  zipalign verification, and matches its published SHA-256. The local v1.0.3
-  APK/AAB are signed with the same unchanged certificate, pass v2/jarsigner and
-  zipalign verification, and are not debuggable.
-- **Automated v1.0.3 release hygiene: PASS for the local RC.** Zero release
-  lint errors, 64 unit tests passing across 11 suites, signed APK/AAB builds
-  successful, OSV querybatch zero findings on both resolved graphs, production
-  logging sanitized to omit PII, and R8 debug-log stripping verified.
+- **Artifact and signing integrity: READY.** The published v1.0.2 APK remains
+  unchanged and is signed with the expected existing release certificate. The
+  published v1.0.3 APK/AAB are signed with the same unchanged certificate, pass
+  v2/jarsigner and zipalign verification, and are not debuggable; their
+  published GitHub asset hashes match the local build.
+- **Automated v1.0.3 release hygiene: PASS.** Zero release lint errors, 64 unit
+  tests passing across 11 suites, signed APK/AAB builds successful, OSV
+  querybatch zero findings on both resolved graphs, production logging sanitized
+  to omit PII, and R8 debug-log stripping verified.
 - **Security posture: substantially improved in v1.0.3; external checks
   pending.** The app has minimal permissions, restricted cleartext traffic,
   backup exclusions, App Check provider setup, deny-by-default Firestore rules,
@@ -597,10 +614,11 @@ owner cannot truthfully provide.
   external unknown; Console registration, device authorization, Play
   Protect/Advanced Protection classification, App Check enforcement, deployed
   Firestore rules, and real-device runtime behavior (including Android 7.x)
-  remain owner actions. No registration, device authorization, appeal,
-  deployment, push, or release was performed here.
+  remain owner actions. No Google Developer Console registration, device
+  authorization, appeal, or Play Protect verification was performed; the
+  v1.0.3 GitHub/website publication is complete.
 
-The owner can use this document and the v1.0.3 RC for Console preparation and
-owner-controlled device testing, but must not claim that Limited Distribution
-registration or Play Protect clearance is complete until Console and device
-evidence confirms it.
+The owner can use this document and the published v1.0.3 release for Console
+preparation and owner-controlled device testing, but must not claim that
+Limited Distribution registration or Play Protect clearance is complete until
+Console and device evidence confirms it.

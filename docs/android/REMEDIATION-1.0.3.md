@@ -1,18 +1,23 @@
-# SORA Android v1.0.3 Remediation and Release-Candidate Report
+# SORA Android v1.0.3 Remediation and Release Report
 
 Status date: **2026-12-23**
 
-This report records the Android engineering remediation performed for the local
-**v1.0.3 (`versionCode` 4)** release candidate. The application ID remains
+This report records the Android engineering remediation performed for the
+**v1.0.3 (`versionCode` 4)** release. The application ID remains
 `com.aistudio.sora.kxmzqr`, the existing release signing identity is unchanged,
 and the v1.0.2 published artifact (7,011,566 bytes, SHA-256
 `E149B9D353F90F7D21DBA9F1DB9BF74974CFCD41F9F36FA5635E12F42D98CEB7`) was not
 modified, replaced, or re-uploaded.
 
-**Release status:** signed APK and AAB were built locally and verified. They are
-**not published**, no branch was pushed, no Console/Firebase Console action was
-performed, and no real-device runtime test was possible in this environment.
-See [Remaining external blockers and manual verification](#remaining-external-blockers-and-manual-verification).
+**Release status:** signed APK and AAB were built, verified, and published on
+2026-12-23 as the official GitHub release
+[`v1.0.3`](https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.3). The
+official SŌRA website (`https://s-ra.pages.dev/`) advertises v1.0.3 and serves
+its working APK download link; the published assets were downloaded and
+hash-verified after publication. No Google Developer Console or Firebase Console
+action was performed, and no real-device runtime test was possible in this
+environment. See
+[Remaining external blockers and manual verification](#remaining-external-blockers-and-manual-verification).
 
 ## 1. Source and configuration audit
 
@@ -162,9 +167,9 @@ argument or user-derived identifier.
   and verifies generated `default_web_client_id`.
 - `:app:verifyReleaseGoogleServicesResources` passed for
   `com.aistudio.sora.kxmzqr` without printing private Firebase identifiers.
-- The local `google-services.json` is gitignored, used only for local release
-  builds, and removed from the working tree after verification. CI remains
-  configured to use the encrypted repository secret.
+- The local `google-services.json` is gitignored and was removed from the
+  working tree after verification; it is not committed. CI remains configured
+  to use the encrypted repository secret.
 
 **Boundary:** App Check enforcement for Firestore, Auth, and Firebase AI, the
 deployed Firestore rules, live Google Sign-In, and account deletion in Firebase
@@ -238,7 +243,8 @@ Files changed: `app/build.gradle.kts`, `gradle/libs.versions.toml`,
 version metadata.
 
 - `versionCode` was bumped from 3 to **4**, and `versionName` from `1.0.2` to
-  **`1.0.3`** for this new remediation RC. No publication occurred.
+  **`1.0.3`** for this new release. The v1.0.3 release was published on
+  2026-12-23; v1.0.2 remains available as an older release.
 - `compileSdk` remains 36 (minor API level 1), `targetSdk = 36`,
   `minSdk = 24`, application ID `com.aistudio.sora.kxmzqr`.
 - Core library desugaring, direct Guava pin, and test-only Bouncy Castle pin are
@@ -296,8 +302,10 @@ APK metadata:
 
 The certificate fingerprint matches the published v1.0.2 signing identity in
 `docs/android/LIMITED-DISTRIBUTION.md`; the release keystore and signing
-configuration were not replaced. These new v1.0.3 artifacts are local,
-unpublished build outputs.
+configuration were not replaced. These v1.0.3 artifacts were published on GitHub
+and downloaded again from the release URL; the downloaded SHA-256 hashes match
+the values above. The website manifest references the same APK URL and hash,
+while the published v1.0.2 asset remains untouched.
 
 ## 12. Remaining external blockers and manual verification
 
@@ -311,9 +319,10 @@ unpublished build outputs.
    verification, and any required adult account holder. Limited Distribution is
    free, allows up to 50 authorized devices at a time, and does not require
    government ID, but Google's Console is authoritative.
-3. **Console actions have not been performed:** package registration, ownership
+3. **Google Console actions have not been performed:** Limited Distribution
+   package registration, ownership
    challenge (`adi-registration.properties` only if Console requests it), device
-   authorization, and any release publication remain owner actions. If an
+   authorization, and Play Protect review remain owner actions. If an
    ownership challenge is requested, remove its account-specific snippet
    afterward and never commit it.
 4. **Real Android runtime testing is still required:** API 24/25 desugared
@@ -330,20 +339,24 @@ unpublished build outputs.
    Advanced Protection` is a device restriction, not proof of malware. Do not
    disable Play Protect or attempt evasion; use the official appeal path if a
    warning/block is incorrect.
-7. **Published artifacts were not updated:** v1.0.2 remains the published
-   baseline; v1.0.3 is a local RC awaiting owner approval and device validation.
+7. **Published release state:** v1.0.3 is published on GitHub and the official
+   website, with v1.0.2 retained as an older release. Google Limited
+   Distribution registration and device validation remain unperformed and are
+   not implied by GitHub/website publication.
 
 ## 13. Honest readiness verdict
 
-- **Automated release hygiene: PASS for the local v1.0.3 RC.** The release APK
-  and AAB build successfully with the existing signing identity, v2 signature
-  and zipalign pass, release Lint has zero errors, all 64 unit tests pass, OSV
-  scans of both resolved graphs have zero findings, and production logging/R8
-  checks no longer expose PII.
+- **Automated release hygiene: PASS for the published v1.0.3 release.** The
+  release APK and AAB build successfully with the existing signing identity, v2
+  signature and zipalign pass, release Lint has zero errors, all 64 unit tests
+  pass, OSV scans of both resolved graphs have zero findings, production
+  logging/R8 checks no longer expose PII, and the published GitHub assets were
+  downloaded with matching hashes.
 - **Limited Distribution readiness: NOT YET FULLY VERIFIED.** Package-name
-  eligibility for the previously published application ID, Console registration
-  and device authorization, real-device runtime behavior, Play Protect/Advanced
-  Protection classification, and Firebase/App Check/rules production state are
-  unresolved external checks. This RC is suitable for owner-controlled device
-  testing and Console preparation, not for claiming Limited Distribution
-  approval or production clearance.
+  eligibility for the previously published application ID, Google Console
+  registration and device authorization, real-device runtime behavior, Play
+  Protect/Advanced Protection classification, and Firebase/App Check/rules
+  production state are unresolved external checks. The published v1.0.3
+  release is suitable for owner-controlled device testing and Console
+  preparation, not for claiming Limited Distribution approval or production
+  clearance.

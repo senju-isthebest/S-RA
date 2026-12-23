@@ -9,7 +9,7 @@ For the system-by-system v1.0.3 remediation record, exact test/build evidence, a
 ## Release Build Configuration (`app/build.gradle.kts`)
 
 - **Application ID**: `com.aistudio.sora.kxmzqr` (unchanged)
-- **Version**: `versionName = "1.0.3"`, `versionCode = 4` (local release candidate; not published)
+- **Version**: `versionName = "1.0.3"`, `versionCode = 4` (official GitHub and website release)
 - **Target / Min SDK**: `minSdk = 24`, `targetSdk = 36`, `compileSdk = 36.1` (minor API level 1)
 - **API compatibility**: core library desugaring is enabled with
   `com.android.tools:desugar_jdk_libs:2.1.5`; `SecurityManager` uses the
@@ -83,11 +83,15 @@ gradle :app:verifyReleaseGoogleServicesResources :app:assembleRelease --no-daemo
 
 The build fails if `app/google-services.json` is missing/invalid, package mismatches, Web OAuth client is missing, or generated `default_web_client_id` is absent.
 
-## Local Release Candidate: v1.0.3 (`versionCode` 4)
+## Official Release: v1.0.3 (`versionCode` 4)
 
-**Status:** built and verified locally on 2026-12-23. **Not published**; no
-branch push, GitHub release change, Console action, or real-device test was
-performed.
+**Status:** published on 2026-12-23 as the official GitHub release
+[`v1.0.3`](https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.3) and
+deployed to the official SŌRA website (`https://s-ra.pages.dev/`). The
+production `/releases/latest.json` advertises Android **1.0.3**, and the
+published APK/AAB were downloaded and hash-verified. v1.0.2 remains available
+as an older release. No Google Developer Console / Limited Distribution
+registration was performed.
 
 - **Automated results:** `:app:testDebugUnitTest` passed **64 tests / 11
   suites / 0 failures/errors/skipped**; `:app:lintRelease` passed with **0
@@ -101,15 +105,20 @@ performed.
   the same certificate.
 - **APK:** `app/build/outputs/apk/release/app-release.apk`
   — **7,077,776 bytes**,
-  SHA-256 `C9C62DAA171095EFA152034D46B967210854CC1AE09F024D9A8A0FBE3D93ED38`.
+  SHA-256 `C9C62DAA171095EFA152034D46B967210854CC1AE09F024D9A8A0FBE3D93ED38`;
+  published at
+  `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.3/app-release.apk`.
 - **AAB:** `app/build/outputs/bundle/release/app-release.aab`
   — **11,811,268 bytes**,
-  SHA-256 `82F8481C7417668FA598E41F20F1C3B7FE9BA01FF55A0832B27BDDEE5B3EFEAF`.
+  SHA-256 `82F8481C7417668FA598E41F20F1C3B7FE9BA01FF55A0832B27BDDEE5B3EFEAF`;
+  published at
+  `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.3/app-release.aab`.
 - **Dependency scan:** OSV returned **0 findings** for 184 resolved
   `releaseRuntimeClasspath` coordinates and 230 resolved
   `debugUnitTestRuntimeClasspath` coordinates.
-- **Publication state:** v1.0.2 remains the published release; v1.0.3 requires
-  owner approval and device/Console validation before any publication.
+- **Publication state:** v1.0.3 is published on GitHub and served by the SŌRA
+  website; v1.0.2 remains available as an older release. Google Limited
+  Distribution eligibility/registration remains unconfirmed and unperformed.
 
 ## Published v1.0.2 Android Release Status (historical, unchanged)
 
