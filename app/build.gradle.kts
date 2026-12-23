@@ -16,8 +16,8 @@ android {
         applicationId = "com.aistudio.sora.kxmzqr"
         minSdk = 24
     targetSdk = 36
-    versionCode = 3
-    versionName = "1.0.2"
+    versionCode = 4
+    versionName = "1.0.3"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -57,6 +57,7 @@ android {
     }
   }
   compileOptions {
+    isCoreLibraryDesugaringEnabled = true
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
   }
@@ -152,7 +153,6 @@ val verifyReleaseGoogleServicesResources =
       }
 
       val json = groovy.json.JsonSlurper().parseText(googleServicesFile.readText()) as Map<*, *>
-      val projectInfo = json["project_info"] as? Map<*, *>
       val clients = json["client"] as? List<*> ?: emptyList<Any?>()
       val matchingClient =
         clients
@@ -191,9 +191,9 @@ val verifyReleaseGoogleServicesResources =
         throw GradleException("Generated default_web_client_id appears to be a placeholder.")
       }
 
-      val projectId = projectInfo?.get("project_id")?.toString() ?: "unknown"
       logger.lifecycle(
-        "Verified Release Google Services config for $applicationIdValue (project: $projectId, default_web_client_id present)."
+        "Verified Release Google Services config for $applicationIdValue " +
+          "(configured client and default_web_client_id present)."
       )
     }
   }
@@ -209,6 +209,10 @@ verifyReleaseGoogleServicesResources.configure {
 }
 
 dependencies {
+  coreLibraryDesugaring(libs.desugar.jdk.libs)
+  // Transitive gRPC (via firebase-firestore) requests guava 33.6.0-android, which is
+  // affected by GHSA-xxph-c9ww-hj94. Pin the patched Android flavor on the graph.
+  implementation(libs.guava)
   implementation(platform(libs.androidx.compose.bom))
   implementation(platform(libs.firebase.bom))
   // implementation(libs.accompanist.permissions)
@@ -254,6 +258,9 @@ dependencies {
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
+  // Robolectric 4.16.1 pulls affected bcprov-jdk18on 1.81 into the test runtime only;
+  // pin the patched release used by unit tests (not packaged in the APK/AAB).
+  testImplementation(libs.bouncycastle.prov)
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)
   androidTestImplementation(libs.androidx.espresso.core)

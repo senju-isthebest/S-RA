@@ -45,7 +45,7 @@ object EncryptedSecretBox {
             System.arraycopy(ciphertext, 0, combined, iv.size, ciphertext.size)
             ENC_PREFIX + Base64Codec.encode(combined)
         } catch (e: Exception) {
-            Log.e(TAG, "Secret encryption failed cleanly; returning unpersisted empty string", e)
+            Log.e(TAG, "Secret encryption failed cleanly (${e.javaClass.simpleName}); returning unpersisted empty string")
             ""
         }
     }
@@ -67,7 +67,7 @@ object EncryptedSecretBox {
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
             String(cipher.doFinal(ciphertext), Charsets.UTF_8)
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to decrypt local secret (key rotated or corrupted)", e)
+            Log.w(TAG, "Failed to decrypt local secret (${e.javaClass.simpleName})")
             ""
         }
     }
@@ -107,7 +107,9 @@ object EncryptedSecretBox {
         return try {
             Base64.decode(encoded, Base64.NO_WRAP)
         } catch (_: Throwable) {
-            java.util.Base64.getDecoder().decode(encoded)
+            // Pure-Kotlin fallback keeps decryption working on API 24/25 and JVM tests
+            // without referencing java.util.Base64 (API 26+).
+            Base64Codec.decode(encoded)
         }
     }
 }

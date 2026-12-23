@@ -71,6 +71,7 @@
     <string name="auth_err_no_activity">يتطلب تسجيل الدخول سياق شاشة نشط.</string>
     <string name="auth_err_unexpected_cred">تم إرجاع نوع بيانات اعتماد غير متوقع.</string>
     <string name="auth_err_failed">فشل تسجيل الدخول</string>
+    <string name="auth_err_no_credentials">لا يتوفر حساب Google على هذا الجهاز.</string>
     <string name="cd_sora_hero">خلفية بيئة الدراسة في SŌRA</string>
     <string name="cd_sora_logo">شعار SŌRA</string>
 
@@ -284,7 +285,7 @@
     <string name="learn_empty_title">اختر فصلًا</string>
     <string name="learn_empty_sub">اختر فصلًا لاستخدام التحقق بالشرح الذاتي وفجوات المعرفة وجداول المقارنة.</string>
     <string name="learn_goal_title">هدف تعلّم الفصل</string>
-    <string name="learn_goal_hint">مثال: إتقان الاشتقاقات وتحقيق 90% فأعلى في الاختبار</string>
+    <string name="learn_goal_hint" formatted="false">مثال: إتقان الاشتقاقات وتحقيق 90% فأعلى في الاختبار</string>
     <string name="learn_save_goal">حفظ الهدف</string>
     <string name="learn_open_tutor">فتح المعلّم (11 نمطًا)</string>
     <string name="learn_objectives">أهداف التعلّم</string>

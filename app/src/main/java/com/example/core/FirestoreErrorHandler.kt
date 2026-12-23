@@ -1,11 +1,8 @@
 package com.example.core
 
 import android.util.Log
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
-import org.json.JSONArray
 import org.json.JSONObject
 
 sealed interface UiState<out T> {
@@ -23,6 +20,13 @@ enum class OperationType(val value: String) {
     WRITE("write"),
 }
 
+/**
+ * Builds a privacy-safe diagnostic for a Firestore failure.
+ *
+ * Production logs and returned diagnostics intentionally exclude UID, email, tenant ID,
+ * provider metadata, raw exception messages and raw document paths. Only the operation
+ * type, Firestore error code, root exception class and a redacted path shape are emitted.
+ */
 fun handleFirestoreError(
     exception: Throwable,
     operationType: OperationType,
@@ -33,35 +37,48 @@ fun handleFirestoreError(
         ?: causes.firstOrNull { it !is CancellationException }
         ?: exception
 
-    val currentUser = try {
-        Firebase.auth.currentUser
-    } catch (_: Exception) {
-        null
-    }
-
-    val providerInfoList = currentUser?.providerData?.map { provider ->
-        JSONObject().apply {
-            put("providerId", provider.providerId)
-            put("email", provider.email)
+    val firestoreError = rootError as? FirebaseFirestoreException
+    val diagnostic = JSONObject().apply {
+        put("errorType", rootError.javaClass.simpleName)
+        if (firestoreError != null) {
+            put("code", firestoreError.code.name)
         }
-    } ?: emptyList()
-
-    val authInfoJson = JSONObject().apply {
-        put("userId", currentUser?.uid)
-        put("email", currentUser?.email)
-        put("emailVerified", currentUser?.isEmailVerified)
-        put("tenantId", currentUser?.tenantId)
-        put("providerInfo", JSONArray(providerInfoList))
-    }
-
-    val errorInfoJson = JSONObject().apply {
-        put("error", rootError.message ?: rootError.toString())
         put("operationType", operationType.value)
-        put("path", path)
-        put("authInfo", authInfoJson)
+        put("path", redactFirestorePath(path))
     }
 
-    val jsonString = errorInfoJson.toString()
+    val jsonString = diagnostic.toString()
     Log.e("FirestoreError", "Firestore Error: $jsonString")
     return jsonString
+}
+
+private val SAFE_COLLECTION_SEGMENTS = setOf(
+    "users",
+    "subjects",
+    "books",
+    "chapters",
+    "glossary",
+    "pages",
+    "questions",
+    "flashcards",
+    "exams",
+    "notes",
+    "plannerTasks",
+    "focusSessions",
+    "tutorMessages",
+    "citations",
+    "preferences"
+)
+
+internal fun redactFirestorePath(path: String?): String {
+    if (path.isNullOrBlank()) return "(none)"
+    return path.split('/')
+        .filter { it.isNotEmpty() }
+        .mapIndexed { index, segment ->
+            // Firestore paths alternate collection/document segments. Keep only known
+            // collection names in collection positions; redact every document id so an
+            // unusually named id can never leak UID/email/tenant information.
+            if (index % 2 == 0 && segment in SAFE_COLLECTION_SEGMENTS) segment else "{id}"
+        }
+        .joinToString("/")
 }

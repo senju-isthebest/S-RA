@@ -4,10 +4,20 @@ This document summarizes the Android release configuration (Task 7) and the manu
 
 For the free, up-to-50-device **Android Developer Console Limited Distribution** workflow (package-name eligibility, package registration, device authorization, APK verification, and Play Protect/Advanced Protection troubleshooting), see [`docs/android/LIMITED-DISTRIBUTION.md`](android/LIMITED-DISTRIBUTION.md).
 
+For the system-by-system v1.0.3 remediation record, exact test/build evidence, artifact hashes, and remaining blockers, see [`docs/android/REMEDIATION-1.0.3.md`](android/REMEDIATION-1.0.3.md).
+
 ## Release Build Configuration (`app/build.gradle.kts`)
 
-- **Application ID**: `com.aistudio.sora.kxmzqr`
-- **Target / Min SDK**: `minSdk = 24`, `targetSdk = 36`, `compileSdk = 36.1`
+- **Application ID**: `com.aistudio.sora.kxmzqr` (unchanged)
+- **Version**: `versionName = "1.0.3"`, `versionCode = 4` (local release candidate; not published)
+- **Target / Min SDK**: `minSdk = 24`, `targetSdk = 36`, `compileSdk = 36.1` (minor API level 1)
+- **API compatibility**: core library desugaring is enabled with
+  `com.android.tools:desugar_jdk_libs:2.1.5`; `SecurityManager` uses the
+  pure-Kotlin `Base64Codec.decode()` fallback instead of `java.util.Base64`.
+- **Dependency security pins**: direct `com.google.guava:guava:33.7.2-android`
+  (conflict resolution over gRPC/Firestore's transitive `33.6.0-android`, fixing
+  `GHSA-xxph-c9ww-hj94` / `CVE-2026-102554`) and test-only
+  `org.bouncycastle:bcprov-jdk18on:1.85` (not packaged in release APK/AAB).
 - **R8 Code & Resource Shrinking**:
   - `isMinifyEnabled = true`
   - `isShrinkResources = true`
@@ -26,6 +36,7 @@ For the free, up-to-50-device **Android Developer Console Limited Distribution**
 - Retains custom `SoraJson` AST classes and `EncryptedSecretBox` cipher paths.
 - Retains `Firebase` AI/Auth/Firestore/AppCheck, `CredentialManager`, and Google Identity (`googleid`) classes.
 - Strips debug/verbose `android.util.Log.d` and `Log.v` calls in release APKs/AABs while keeping `SourceFile` + `LineNumberTable` mapping metadata for Play Console crash symbolication.
+- Warning/error logs remain available for diagnostics but are sanitized to omit UID, email, tenant/provider metadata, user file names, raw exception messages, UIDs embedded in sync file names, and raw Firestore paths. Firestore diagnostics contain only error class, error code, operation type, and a redacted path shape.
 
 ## Google Play Policy Checklist
 
@@ -72,7 +83,35 @@ gradle :app:verifyReleaseGoogleServicesResources :app:assembleRelease --no-daemo
 
 The build fails if `app/google-services.json` is missing/invalid, package mismatches, Web OAuth client is missing, or generated `default_web_client_id` is absent.
 
-## v1.0.2 Android Release Status
+## Local Release Candidate: v1.0.3 (`versionCode` 4)
+
+**Status:** built and verified locally on 2026-12-23. **Not published**; no
+branch push, GitHub release change, Console action, or real-device test was
+performed.
+
+- **Automated results:** `:app:testDebugUnitTest` passed **64 tests / 11
+  suites / 0 failures/errors/skipped**; `:app:lintRelease` passed with **0
+  errors** and 157 non-blocking warnings; `:app:verifyReleaseGoogleServicesResources`,
+  `:app:assembleRelease`, and `:app:bundleRelease` passed.
+- **Signing:** existing release identity preserved —
+  DN `CN=SORA Release, OU=SORA Mobile, O=SORA, C=US`, RSA 2048-bit,
+  certificate SHA-256
+  `aea447b21fd92ae896f091fb65c8c636d04d20b7670db21616f141f473e3fa7f`,
+  APK Signature Scheme v2 verified; zipalign passed; AAB signer verified with
+  the same certificate.
+- **APK:** `app/build/outputs/apk/release/app-release.apk`
+  — **7,077,776 bytes**,
+  SHA-256 `C9C62DAA171095EFA152034D46B967210854CC1AE09F024D9A8A0FBE3D93ED38`.
+- **AAB:** `app/build/outputs/bundle/release/app-release.aab`
+  — **11,811,268 bytes**,
+  SHA-256 `82F8481C7417668FA598E41F20F1C3B7FE9BA01FF55A0832B27BDDEE5B3EFEAF`.
+- **Dependency scan:** OSV returned **0 findings** for 184 resolved
+  `releaseRuntimeClasspath` coordinates and 230 resolved
+  `debugUnitTestRuntimeClasspath` coordinates.
+- **Publication state:** v1.0.2 remains the published release; v1.0.3 requires
+  owner approval and device/Console validation before any publication.
+
+## Published v1.0.2 Android Release Status (historical, unchanged)
 
 - **Version:** `versionName = "1.0.2"`, `versionCode = 3` in `app/build.gradle.kts` (upgraded from v1.0.1 / code 2). The v1.0.1 tag, release, and APK remain untouched.
 - **Source parity with v1.0.2 (`main`):** Android shares no code with the Web or Windows clients, so the stale-badge fix in those clients did not apply directly. Android never persisted a cached `SyncStatus` (state is derived from the on-disk queue), so the stale cached `ERROR` bug was not present. The applicable parity change is in `CloudSyncManager`: quarantined corrupt queues now persist a sticky `ERROR` warning in `filesDir/sync/sticky_error_<uid>.json` that survives restarts and successful flushes, while transient failures still clear to `SYNCED` on recovery and an empty recovered queue restarts as `IDLE`.
@@ -82,7 +121,20 @@ The build fails if `app/google-services.json` is missing/invalid, package mismat
 
 ## Remaining Manual Hardware Verification
 
-1. Install `:app:assembleRelease` APK on a physical Android device or Play Internal Testing track and verify R8 startup, Firestore real-time listeners, and JSON serialization.
-2. Verify Google Sign-In + live Firestore sync across two devices and confirm Account Deletion prompts recent re-login cleanly.
-3. Verify local Ollama (`http://<LAN-IP>:11434` / `http://10.0.2.2:11434`) connectivity, streaming tutor responses, and multimodal Vision/OCR page capture.
-4. Inspect Arabic (`ar`) RTL layout rendering on all screens (`HomeDashboardScreen`, `BookWorkspaceScreen`, `ExamsPracticeScreen`, `SyncCenterDialog`, `AccountSecuritySheet`).
+1. Install the v1.0.3 `:app:assembleRelease` APK on physical Android 7.0/7.1
+   (API 24/25 if available), Android 8+, and a current-Android device/emulator;
+   verify desugared startup, R8 behavior, Firestore listeners, and JSON
+   serialization. No real-device test was performed for v1.0.3.
+2. Verify Google Sign-In (including the "no Google account on device" path),
+   live Firestore sync, offline queue persistence/recovery, and account deletion
+   requiring recent re-authentication.
+3. Verify local Ollama (`http://<LAN-IP>:11434` / `http://10.0.2.2:11434`)
+   connectivity, streaming tutor responses, and Vision/OCR page capture, plus
+   App Check behavior with Firebase Console enforcement.
+4. Inspect Arabic (`ar`) RTL layout rendering on all screens
+   (`HomeDashboardScreen`, `BookWorkspaceScreen`, `ExamsPracticeScreen`,
+   `SyncCenterDialog`, `AccountSecuritySheet`).
+5. Confirm the deployed Firestore rules match `firestore.rules` and review
+   whether `com.aistudio.sora.kxmzqr` is eligible for Limited Distribution
+   before registering or publishing the RC. Do not change the application ID or
+   signing key to work around eligibility.

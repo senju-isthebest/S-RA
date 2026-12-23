@@ -71,6 +71,7 @@
     <string name="auth_err_no_activity">Sign-in requires an active screen context.</string>
     <string name="auth_err_unexpected_cred">Unexpected credential type returned.</string>
     <string name="auth_err_failed">Sign in failed</string>
+    <string name="auth_err_no_credentials">No Google account is available on this device.</string>
     <string name="cd_sora_hero">SŌRA study sanctuary backdrop</string>
     <string name="cd_sora_logo">SŌRA logo</string>
 
@@ -284,7 +285,7 @@
     <string name="learn_empty_title">Select a Chapter</string>
     <string name="learn_empty_sub">Choose a chapter to access Teach-Back, Knowledge Gaps, and Comparison Tables.</string>
     <string name="learn_goal_title">Chapter Learning Goal</string>
-    <string name="learn_goal_hint">e.g., Master derivations and score &gt;= 90% on quiz</string>
+    <string name="learn_goal_hint" formatted="false">e.g., Master derivations and score &gt;= 90% on quiz</string>
     <string name="learn_save_goal">Save Goal</string>
     <string name="learn_open_tutor">Open 11-Mode Tutor</string>
     <string name="learn_objectives">Learning Objectives</string>
@@ -849,7 +850,7 @@
     <string name="fullbook_analyze_btn">Analyze All Chapters</string>
     <string name="fullbook_progress">Analyzing Ch. %1$d/%2$d: %3$s</string>
     <string name="fullbook_done">Full-book analysis complete: %1$d chapter(s) processed.</string>
-    <string name="fullbook_partial">Full-book analysis finished (%1$d ok, %2$d failed).</string>
+    <string name="fullbook_partial">Full-book analysis finished (%1$d OK, %2$d failed).</string>
     <string name="tutor_fullbook_toggle">Full-Book Passage Search</string>
     <string name="tutor_retrieved_sources">Matched Passages (%1$d)</string>
     <string name="tutor_passage_chip">Ch.%1$d • p.%2$d</string>

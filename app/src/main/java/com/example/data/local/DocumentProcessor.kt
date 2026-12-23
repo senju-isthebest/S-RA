@@ -31,6 +31,7 @@ import java.util.zip.ZipInputStream
 private const val TAG = "DocumentProcessor"
 internal const val MAX_INGEST_BYTES = 50L * 1024 * 1024 // 50 MB ingestion safety limit
 internal const val MAX_XML_ENTRY_BYTES = 10L * 1024 * 1024 // 10 MB per XML entry cap
+private const val MAX_INFLATED_STREAM_BYTES = 8 * 1024 * 1024 // Decompression-bomb guard per PDF stream
 
 data class IngestionResult(
     val localBookId: String,
@@ -100,7 +101,6 @@ class DocumentProcessor(
         val tmp = File(target.parentFile, ".${target.name}.${System.nanoTime()}.tmp")
         try {
             FileOutputStream(tmp).use { it.write(bytes) }
-            if (target.exists()) target.delete()
             if (!tmp.renameTo(target)) {
                 FileOutputStream(target).use { it.write(bytes) }
                 tmp.delete()
@@ -142,7 +142,6 @@ class DocumentProcessor(
                 }
                 return false
             }
-            if (destFile.exists()) destFile.delete()
             if (!tmp.renameTo(destFile)) {
                 tmp.copyTo(destFile, overwrite = true)
                 tmp.delete()
@@ -171,7 +170,7 @@ class DocumentProcessor(
                 )
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to load pages.json for $localBookId", e)
+            Log.e(TAG, "Failed to load pages.json (${e.javaClass.simpleName})")
             emptyList()
         }
     }
@@ -201,7 +200,7 @@ class DocumentProcessor(
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "PDF render failed for page $pageIndex", e)
+            Log.e(TAG, "PDF render failed on page $pageIndex (${e.javaClass.simpleName})")
             null
         }
     }
@@ -212,7 +211,7 @@ class DocumentProcessor(
         return try {
             BitmapFactory.decodeFile(imgFile.absolutePath)
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to decode image $fileName", e)
+            Log.e(TAG, "Failed to decode stored image (${e.javaClass.simpleName})")
             null
         }
     }
@@ -391,7 +390,7 @@ class DocumentProcessor(
                 PdfRenderer(pfd).use { it.pageCount }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "PdfRenderer failed to open PDF", e)
+            Log.e(TAG, "PdfRenderer failed to open PDF (${e.javaClass.simpleName})")
             return IngestionResult(
                 localBookId = localBookId,
                 sourceType = "PDF",
@@ -518,7 +517,7 @@ class DocumentProcessor(
             }
             ingestPlainText(localBookId, fileName, "DOCX", sb.toString(), onProgress)
         } catch (e: Exception) {
-            Log.e(TAG, "DOCX parse error", e)
+            Log.e(TAG, "DOCX parse error (${e.javaClass.simpleName})")
             IngestionResult(
                 localBookId = localBookId,
                 sourceType = "DOCX",
@@ -595,7 +594,7 @@ class DocumentProcessor(
                 extractionStatus = "COMPLETE"
             )
         } catch (e: Exception) {
-            Log.e(TAG, "PPTX parse error", e)
+            Log.e(TAG, "PPTX parse error (${e.javaClass.simpleName})")
             IngestionResult(
                 localBookId = localBookId,
                 sourceType = "PPTX",
@@ -698,26 +697,34 @@ class DocumentProcessor(
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Digital PDF heuristic parser skipped: ${e.message}")
+            Log.w(TAG, "Digital PDF heuristic parser skipped (${e.javaClass.simpleName})")
             List(expectedPages) { "" }
         }
     }
 
     private fun tryInflate(bytes: ByteArray): String? {
+        val inflater = Inflater()
         return try {
-            val inflater = Inflater()
             inflater.setInput(bytes)
             val buffer = ByteArray(4096)
             val out = ByteArrayOutputStream()
+            var total = 0
             while (!inflater.finished()) {
                 val count = inflater.inflate(buffer)
                 if (count == 0 && inflater.needsInput()) break
-                if (count > 0) out.write(buffer, 0, count) else break
+                if (count > 0) {
+                    total += count
+                    if (total > MAX_INFLATED_STREAM_BYTES) return null
+                    out.write(buffer, 0, count)
+                } else {
+                    break
+                }
             }
-            inflater.end()
             if (out.size() > 0) out.toString(Charsets.ISO_8859_1.name()) else null
         } catch (_: Exception) {
             null
+        } finally {
+            inflater.end()
         }
     }
 

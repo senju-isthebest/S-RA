@@ -768,7 +768,7 @@ class SoraViewModel(
                     _bannerMessage.value = if (res.failedChapters == 0) {
                         lStr(R.string.fullbook_done, "Full-book analysis complete: %1\$d chapter(s) processed.", res.completedChapters)
                     } else {
-                        lStr(R.string.fullbook_partial, "Full-book analysis finished (%1\$d ok, %2\$d failed).", res.completedChapters, res.failedChapters)
+                        lStr(R.string.fullbook_partial, "Full-book analysis finished (%1\$d OK, %2\$d failed).", res.completedChapters, res.failedChapters)
                     }
                 }.onFailure { err ->
                     _bannerMessage.value = err.localizedMessage ?: lStr(R.string.vm_analysis_failed, "Analysis failed.")
@@ -1290,7 +1290,7 @@ class SoraViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Tutor stream error", e)
+                Log.e(TAG, "Tutor stream error (${e.javaClass.simpleName})")
                 _bannerMessage.value = e.localizedMessage ?: lStr(R.string.vm_tutor_failed, "AI Tutor request failed.")
             } finally {
                 bitmap?.recycle()
@@ -1795,8 +1795,12 @@ class SoraViewModel(
                 .firstOrNull()
             if (fsErr == null && error is CancellationException) throw error
             val root = fsErr ?: error
-            Log.w(TAG, "Stream error on $label", root)
-            _bannerMessage.value = root.message ?: "Failed to sync $label"
+            Log.w(TAG, "Stream error on $label (${root.javaClass.simpleName})")
+            _bannerMessage.value = if (fsErr != null) {
+                "Sync error (${fsErr.code.name}). Please retry."
+            } else {
+                "Failed to sync $label"
+            }
             emit(fallback)
         }
 

@@ -15,6 +15,7 @@ import com.example.data.model.BookPageContent
 import com.example.data.model.StudyNote
 import com.example.data.model.SyncedUserPreferences
 import com.example.data.repository.SoraRepository
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +25,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.UUID
 
 private const val TAG = "CloudSyncManager"
@@ -263,7 +265,15 @@ class CloudSyncManager(
                 current.removeAll { it.opType == op.opType && it.entityId == op.entityId }
             }
             current.add(op)
-            saveQueueLocked(current)
+            if (!saveQueueLocked(current)) {
+                _syncState.value = _syncState.value.copy(
+                    status = SyncStatus.ERROR,
+                    lastError = QUEUE_PERSIST_ERROR,
+                    isOnline = connectivityProvider.isOnline(),
+                    stickyError = stickyErrorMessage != null
+                )
+                return@withLock false
+            }
             val sticky = stickyErrorMessage
             _syncState.value = _syncState.value.copy(
                 pendingCount = current.size,
@@ -277,6 +287,9 @@ class CloudSyncManager(
                 lastError = sticky ?: _syncState.value.lastError,
                 stickyError = sticky != null
             )
+            true
+        }.let { persisted ->
+            if (!persisted) return Result.failure(IOException(QUEUE_PERSIST_ERROR))
         }
         return if (localOnlyPrivacyMode || !connectivityProvider.isOnline()) {
             Result.success(Unit)
@@ -368,13 +381,23 @@ class CloudSyncManager(
                 remaining.add(
                     op.copy(
                         attempts = op.attempts + 1,
-                        lastError = opErr?.localizedMessage ?: "Sync error"
+                        lastError = safeSyncErrorMessage(opErr)
                     )
                 )
             }
         }
 
-        saveQueueLocked(remaining)
+        if (!saveQueueLocked(remaining)) {
+            val sticky = stickyErrorMessage
+            _syncState.value = _syncState.value.copy(
+                status = SyncStatus.ERROR,
+                pendingCount = remaining.size,
+                lastError = sticky ?: QUEUE_PERSIST_ERROR,
+                isOnline = connectivityProvider.isOnline(),
+                stickyError = sticky != null
+            )
+            return Result.failure(IOException(QUEUE_PERSIST_ERROR))
+        }
         return if (remaining.isEmpty()) {
             val now = System.currentTimeMillis()
             val sticky = stickyErrorMessage
@@ -398,7 +421,7 @@ class CloudSyncManager(
             }
             Result.success(Unit)
         } else {
-            val errMsg = lastErr?.localizedMessage ?: "Pending sync items could not reach cloud."
+            val errMsg = safeSyncErrorMessage(lastErr)
             val sticky = stickyErrorMessage
             _syncState.value = _syncState.value.copy(
                 status = SyncStatus.ERROR,
@@ -537,7 +560,7 @@ class CloudSyncManager(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Operation ${op.opType} failed", e)
+            Log.w(TAG, "Operation ${op.opType} failed (${safeSyncErrorLabel(e)})")
             Result.failure(e)
         }
     }
@@ -592,7 +615,7 @@ class CloudSyncManager(
             }
             ops to null
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to read offline sync queue; quarantining corrupt file", e)
+            Log.e(TAG, "Failed to read offline sync queue; quarantining corrupt file (${safeSyncErrorLabel(e)})")
             val quarantine = File(
                 syncDir,
                 "${queueFile.nameWithoutExtension}.corrupt.${System.currentTimeMillis()}.json"
@@ -603,9 +626,9 @@ class CloudSyncManager(
                     queueFile.delete()
                 }
             } catch (qe: Exception) {
-                Log.w(TAG, "Could not move corrupt sync queue to ${quarantine.name}", qe)
+                Log.w(TAG, "Could not quarantine corrupt sync queue file (${safeSyncErrorLabel(qe)})")
             }
-            val msg = "Corrupt offline sync queue quarantined (${quarantine.name})."
+            val msg = "Corrupt offline sync queue quarantined."
             persistStickyErrorLocked(msg)
             emptyList<OfflineSyncOperation>() to msg
         }
@@ -620,14 +643,13 @@ class CloudSyncManager(
         val tmp = File(syncDir, ".${stickyErrorFile.name}.${System.nanoTime()}.tmp")
         try {
             FileOutputStream(tmp).use { it.write(payload) }
-            if (stickyErrorFile.exists()) stickyErrorFile.delete()
             if (!tmp.renameTo(stickyErrorFile)) {
                 stickyErrorFile.writeBytes(payload)
                 tmp.delete()
             }
         } catch (e: Exception) {
             tmp.delete()
-            Log.e(TAG, "Failed to persist sticky sync error state", e)
+            Log.e(TAG, "Failed to persist sticky sync error state (${safeSyncErrorLabel(e)})")
             return
         }
         _syncState.value = _syncState.value.copy(
@@ -643,14 +665,14 @@ class CloudSyncManager(
             val root = SoraJson.parseObject(stickyErrorFile.readText(Charsets.UTF_8))
             root.str("message").ifBlank { null }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to read persisted sync error state", e)
+            Log.e(TAG, "Failed to read persisted sync error state (${safeSyncErrorLabel(e)})")
             null
         }
     }
 
-    private fun saveQueueLocked(items: List<OfflineSyncOperation>) {
+    private fun saveQueueLocked(items: List<OfflineSyncOperation>): Boolean {
         val tmp = File(syncDir, ".${queueFile.name}.${System.nanoTime()}.tmp")
-        try {
+        return try {
             val jsonItems = items.map { op ->
                 SoraJson.obj(
                     "id" to op.id,
@@ -664,14 +686,36 @@ class CloudSyncManager(
             }
             val payload = SoraJson.obj("operations" to jsonItems).toJsonString().toByteArray(Charsets.UTF_8)
             FileOutputStream(tmp).use { it.write(payload) }
-            if (queueFile.exists()) queueFile.delete()
+            // Rename over the existing queue in one step so a failed write never leaves
+            // the user without their previously persisted operations.
             if (!tmp.renameTo(queueFile)) {
                 queueFile.writeBytes(payload)
                 tmp.delete()
             }
+            true
         } catch (e: Exception) {
             tmp.delete()
-            Log.e(TAG, "Failed to persist offline sync queue", e)
+            Log.e(TAG, "Failed to persist offline sync queue (${safeSyncErrorLabel(e)})")
+            false
         }
+    }
+
+    private fun safeSyncErrorLabel(error: Throwable): String {
+        val firestoreError = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        return if (firestoreError != null) {
+            "${error.javaClass.simpleName}:${firestoreError.code.name}"
+        } else {
+            error.javaClass.simpleName
+        }
+    }
+
+    private fun safeSyncErrorMessage(error: Throwable?): String =
+        if (error == null) "Pending sync items could not reach cloud."
+        else "Sync operation failed (${safeSyncErrorLabel(error)})."
+
+    private companion object {
+        const val QUEUE_PERSIST_ERROR = "Could not persist offline sync queue to device storage."
     }
 }

@@ -1,9 +1,13 @@
 # SŌRA Android — Limited Distribution Readiness
 
-Status as of **2026-12-22**. This document prepares the owner for Google's
+Status as of **2026-12-23**. This document prepares the owner for Google's
 Android Developer Console **Limited Distribution** flow. No Google account,
 package registration, device authorization, Play Protect appeal, production
-deployment, or new app release was performed while preparing it.
+deployment, or new app release was performed while preparing it. The last
+published Android artifact is v1.0.2; a signed **v1.0.3 release candidate
+(`versionCode` 4)** was built and verified locally on 2026-12-23 and is **not
+published**. See [`REMEDIATION-1.0.3.md`](REMEDIATION-1.0.3.md) for the full
+remediation and verification report.
 
 Official references used:
 
@@ -94,7 +98,8 @@ Play, so this specific transfer restriction should not apply, but the
 | --- | --- |
 | Application ID / package name | `com.aistudio.sora.kxmzqr` |
 | App name | SŌRA |
-| Version being registered | `1.0.2` (`versionCode` 3) |
+| Candidate version prepared for testing/registration | `1.0.3` (`versionCode` 4), local signed RC — not published |
+| Last published version | `1.0.2` (`versionCode` 3) |
 | Signing certificate SHA-256 | `aea447b21fd92ae896f091fb65c8c636d04d20b7670db21616f141f473e3fa7f` |
 | Signing certificate DN | `CN=SORA Release, OU=SORA Mobile, O=SORA, C=US` |
 | Key algorithm / size | RSA 2048-bit |
@@ -140,9 +145,14 @@ controls the private signing key:
 If the Console does not offer this flow for a Limited Distribution account, do
 not attempt to work around it; use the Console/support path.
 
+The signing identity above is unchanged. Use it for package registration and
+for every update. Do not choose a different version only to affect registration:
+the Console's package-name rules are the source of truth, and the v1.0.3 RC is
+not published until the owner approves publication.
+
 ## 5. Artifact and signing verification
 
-Published v1.0.2 artifact:
+### 5.1 Published v1.0.2 artifact (unchanged baseline)
 
 - URL: `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.2/app-release.apk`
 - Size: **7,011,566 bytes**
@@ -181,6 +191,37 @@ Observed results:
 Never distribute an unsigned APK, a re-signed APK, or an APK whose SHA-256 does
 not match the published release. A different signing key would break updates
 and invalidate the registration.
+
+### 5.2 Local v1.0.3 signed release candidate (not published)
+
+Built and verified locally on **2026-12-23** with the unchanged release signing
+identity. It is not attached to any release, pushed, or published.
+
+- **APK path:** `app/build/outputs/apk/release/app-release.apk`
+- **APK size:** **7,077,776 bytes**
+- **APK SHA-256:** `C9C62DAA171095EFA152034D46B967210854CC1AE09F024D9A8A0FBE3D93ED38`
+- **AAB path:** `app/build/outputs/bundle/release/app-release.aab`
+- **AAB size:** **11,811,268 bytes**
+- **AAB SHA-256:** `82F8481C7417668FA598E41F20F1C3B7FE9BA01FF55A0832B27BDDEE5B3EFEAF`
+- **Package:** `com.aistudio.sora.kxmzqr`
+- **Version:** `1.0.3` (`versionCode` 4)
+- **minSdk / targetSdk / compileSdk:** 24 / 36 / 36.1
+- **APK signing:** `apksigner verify` passes; APK Signature Scheme v2 is true
+  (v1/v3/v3.1/v4 false); one signer; DN
+  `CN=SORA Release, OU=SORA Mobile, O=SORA, C=US`; RSA 2048-bit; certificate
+  SHA-256 `aea447b21fd92ae896f091fb65c8c636d04d20b7670db21616f141f473e3fa7f`.
+- **AAB signing:** `jarsigner -verify` reports `jar verified`; `keytool`
+  certificate SHA-256 is
+  `AE:A4:47:B2:1F:D9:2A:E8:96:F0:91:FB:65:C8:C6:36:D0:4D:20:B7:67:0D:B2:16:16:F1:41:F4:73:E3:FA:7F`,
+  matching the same release certificate.
+- **Alignment/debug:** `zipalign -c -v 4` passes; APK is not debuggable.
+- **Automated gates:** release Lint 0 errors / 157 non-blocking warnings;
+  64 unit tests pass; OSV querybatch reports 0 findings for 184 release
+  coordinates and 230 unit-test coordinates.
+
+Never publish this RC unless the owner explicitly approves publication and the
+final file's hash matches the intended distribution record. The published
+v1.0.2 artifact remains untouched.
 
 ## 6. Device authorization (up to 50 devices)
 
@@ -226,12 +267,14 @@ to enroll. Do not enroll other people's devices without their informed consent.
 6. Do not modify or re-sign the APK after download. Any modification changes the
    signature/hash and can break updates or trigger security warnings.
 
-**Android 7.0/7.1 caveat:** the v1.0.2 source currently declares `minSdk 24` but
-uses `java.time` and `java.util.Base64` APIs that require API 26 unless core
-library desugaring is enabled. Lint reports this as 30 `NewApi` errors. The
-v1.0.2 APK should therefore be treated as **not validated for Android 7.x**;
-prefer Android 8.0+ for testing and distribution until a fixed release is
-built. See sections 10 and 12.
+**Android 7.0/7.1 compatibility status:** the published v1.0.2 APK used
+`java.time` and `java.util.Base64` APIs requiring API 26 unless desugared and
+was treated as **not validated for Android 7.x**. The local v1.0.3 RC enables
+core library desugaring, replaces the `java.util.Base64` fallback with pure
+Kotlin, preserves `minSdk = 24`, and clears all 30 `NewApi` Lint errors.
+Runtime behavior on API 24/25 has **not** yet been confirmed on a physical
+device or emulator; test Android 7.x before relying on it for distribution.
+See sections 10 and 12.
 
 ## 8. Play Protect and Advanced Protection
 
@@ -366,85 +409,127 @@ declared. File selection uses the system picker/document contracts.
 - ProGuard/R8 rules preserve Firestore model classes, custom JSON classes,
   AndroidKeyStore helpers, and Firebase/Auth/App Check/Credential Manager
   classes.
-- `Log.d` and `Log.v` are stripped in release.
+- `Log.d` and `Log.v` are stripped in release; warning/error logs remain for
+  diagnostics but were sanitized in v1.0.3 to omit UID, email, provider/tenant
+  metadata, file/book names, raw exception messages, and raw Firestore paths.
+  Firestore diagnostics now contain only error class, error code, operation
+  type, and a redacted path shape.
 
 ## 10. Dependency and vulnerability audit
 
-A runtime classpath of **242 Maven coordinates** was checked against the OSV
-database on 2026-12-22.
+Final v1.0.3 RC dependency scan performed with OSV `querybatch` on
+**2026-12-23**:
 
-**Confirmed advisory:**
+| Resolved graph | Coordinates scanned | Findings |
+| --- | ---: | ---: |
+| `releaseRuntimeClasspath` | 184 | **0** |
+| `debugUnitTestRuntimeClasspath` | 230 | **0** |
 
-- `com.google.guava:guava:33.6.0-android` (transitive dependency)
-- `GHSA-xxph-c9ww-hj94` / `CVE-2026-102554`
-- Medium severity (CVSS 3.1 5.9): Java native deserialization of
+**Resolved advisory (`GHSA-xxph-c9ww-hj94` / `CVE-2026-102554`):**
+
+- Dependency path in v1.0.2: `firebase-firestore:27.1.0` /
+  `firebase-bom:35.1.0` -> `io.grpc:grpc-*:1.84.0` ->
+  `com.google.guava:guava:33.6.0-android`.
+- Advisory: Java native deserialization of
   `CompactHashMap`/`CompactHashSet`/`MapMakerInternalMap` can trigger
-  uncontrolled memory allocation.
-- Fixed in `33.7.2-android`.
-- SŌRA does not appear to use Java `ObjectInputStream`/native serialization for
-  untrusted data, so no reachable exploit path was identified in this audit.
-  This is not proof of non-exploitability; upgrade Guava in the next release and
-  re-run the dependency scan.
+  uncontrolled memory allocation. Fixed in `33.7.2-android`.
+- v1.0.3 fix: direct `com.google.guava:guava:33.7.2-android` dependency;
+  `dependencyInsight` confirms only `33.7.2-android` is selected by conflict
+  resolution over the transitive `33.6.0-android`. No duplicate module versions
+  remain in either final graph.
+- Robolectric 4.16.1 transitively pulled `org.bouncycastle:bcprov-jdk18on:1.81`
+  in the **unit-test runtime only** (OSV advisories at 1.81). v1.0.3 pins
+  `bcprov-jdk18on:1.85` as `testImplementation`; it is absent from
+  `releaseRuntimeClasspath` and from the signed APK/AAB.
+- OSV results are point-in-time evidence, not a guarantee against future
+  advisories.
 
-**Outdated direct dependencies (not upgraded in this task):** lint reports newer
-stable versions for several libraries, including AGP 9.5.3, core-ktx 1.20.0,
-lifecycle 2.11.1, activity-compose 1.13.1, Compose BOM 2026.12.00, navigation
-2.10.2, DataStore 1.3.0, Firebase BOM 35.3.0, Credentials 1.6.0, Google ID
-1.2.1, and Kotlin 2.5.0. These were not changed because the published v1.0.2
-artifact must remain byte-identical to the registered release; upgrades belong
-in a separately versioned, approved release.
+**Outdated direct dependencies (not upgraded in this patch release):** release
+Lint reports 23 `GradleDependency` and 11 `NewerVersionAvailable`/
+`AndroidGradlePluginVersion` notices. Upgrading AGP, Compose BOM, Firebase BOM,
+lifecycle, navigation, DataStore, Credentials, Google ID, or Kotlin was not
+required for the advisories above and carries migration risk outside this
+remediation; those notices remain non-blocking warnings.
 
-**Low-risk privacy observation:** `FirestoreErrorHandler` logs a JSON object
-containing the current user's UID, email, and provider information at `Log.e`.
-Release builds strip `Log.d`/`Log.v` but not `Log.e`. Modern Android does not
-normally expose other apps' logs without privileged access, but bug reports and
-USB debugging can capture them. Remove user email/UID from release logs in the
-next maintenance release.
+**Privacy logging remediation:** the published v1.0.2 build logged a JSON object
+containing UID, email, provider/tenant metadata, and raw paths at `Log.e` in
+`FirestoreErrorHandler`; `AuthHelper`, `DocumentProcessor`, `CloudSyncManager`,
+`SecurityManager`, `AppCheckHelper`, `SoraViewModel`, and the release Google
+Services verifier also logged raw throwables or identifiers. All production
+logging was audited and sanitized in v1.0.3 (see
+[`REMEDIATION-1.0.3.md`](REMEDIATION-1.0.3.md) section 4). Release R8 stripping
+of `Log.d`/`Log.v` is unchanged, and the final `mapping.txt`/`usage.txt` contain
+no `android.util.Log` references.
+
+**Published v1.0.2 boundary:** the published v1.0.2 APK remains untouched and
+still contains the old transitive dependency graph and the old production
+logging behavior. Do not describe v1.0.2 as remediated; the fixes apply to the
+local, unpublished v1.0.3 RC.
 
 ## 11. Checks run and actual results
 
 | Check | Result |
 | --- | --- |
-| `:app:testDebugUnitTest` | **Passed** — 61 tests, 0 failures/errors across 10 suites |
+| `:app:testDebugUnitTest` | **Passed** — 64 tests, 11 suites, 0 failures/errors/skipped |
+| `:app:lintRelease` | **Passed** — 0 errors, 157 non-blocking warnings |
 | `:app:verifyReleaseGoogleServicesResources` | **Passed** — package match and Web OAuth client present |
-| `:app:assembleRelease` / `:app:bundleRelease` (earlier v1.0.2 build) | **Passed** |
-| `:app:lintRelease` | **Failed** — 30 errors, 163 warnings (details below) |
-| `apksigner verify --verbose --print-certs` | **Passed** — v2 signature, expected certificate |
+| `:app:assembleRelease` / `:app:bundleRelease` | **Passed** — signed v1.0.3 APK and AAB built locally |
+| `apksigner verify --verbose --print-certs` | **Passed** — v2 signature true; expected certificate |
 | `zipalign -c -v 4` | **Passed** |
-| APK badging | Package/version/SDK/permissions confirmed |
-| Local APK vs published v1.0.2 SHA-256 | **Match** |
-| OSV dependency scan (242 coordinates) | 1 advisory found (Guava, see section 10) |
+| APK badging | Package `com.aistudio.sora.kxmzqr`, version `1.0.3` (code 4), minSdk 24, targetSdk 36, minimal permissions, not debuggable |
+| AAB `keytool -printcert -jarfile` / `jarsigner -verify` | **Passed** — same certificate; jar verified |
+| OSV dependency scan (184 release / 230 test coordinates) | **0 findings** in each graph |
+| Local APK vs published v1.0.2 SHA-256 (pre-remediation baseline) | **Match** — published v1.0.2 untouched |
 | Real Android device / emulator UI test | **Not performed** |
 | Google Sign-In / live Firestore / App Check runtime test | **Not performed** |
 | Android Developer Console registration / device authorization | **Not performed** |
 | Play Protect appeal / classification | **Not performed** |
 
-Lint detail:
+Lint detail for v1.0.3:
 
-- **30 errors** are all `NewApi` findings caused by using API 26 Java APIs with
-  `minSdk 24`:
-  - `SecurityManager.kt` — `java.util.Base64` fallback (2 errors).
-  - `StudyAnalyticsEngine.kt` — `java.time` date/time APIs (28 errors).
-- **163 warnings**, including 44 `PluralsCandidate`, 40 `TypographyEllipsis`,
-  23 `GradleDependency`, 21 `UnusedResources`, 9 `NewerVersionAvailable`, and
-  smaller counts for other checks.
-- The release build does not enable core library desugaring. This is a real
-  compatibility risk on Android 7.0/7.1, not merely a style warning.
+- **0 errors.** The former 30 `NewApi` errors (28 from `java.time` in
+  `StudyAnalyticsEngine.kt`, 2 from `java.util.Base64` in `SecurityManager.kt`)
+  are eliminated while keeping `minSdk = 24`: core library desugaring
+  (`desugar_jdk_libs:2.1.5`) is enabled and `SecurityManager` uses pure-Kotlin
+  `Base64Codec.decode()`.
+- **157 warnings** (non-blocking): 44 `PluralsCandidate`, 40
+  `TypographyEllipsis`, 23 `GradleDependency`, 20 `UnusedResources`, 11
+  `NewerVersionAvailable`, 8 `UseKtx`, 5 `IconLauncherShape`, 3 `IconLocation`,
+  1 `AndroidGradlePluginVersion`, 1 `AppBundleLocaleChanges`, and 1
+  `DiscouragedApi`.
+- No lint baseline or broad suppression was added.
+
+Unit-test detail: `RemediationRegressionTest` adds 3 tests covering pure-Kotlin
+Base64 round-trip/tamper rejection, Firestore diagnostic PII/path redaction, and
+sync queue persistence failure behavior.
+
+Historical v1.0.2 baseline (pre-remediation, unchanged): 61 tests across 10
+suites passed; lint failed with 30 `NewApi` errors and 163 warnings; the
+242-coordinate OSV scan found the Guava `33.6.0-android` advisory. Those numbers
+describe the published v1.0.2 baseline only.
 
 ## 12. Known issues and boundaries
 
 1. **Package eligibility is unconfirmed** because the package has been
    published before. Limited Distribution may reject it as an existing package.
-2. **Android 7.0/7.1 compatibility is not validated** and lint indicates a
-   likely runtime failure due to missing `java.time`/`java.util.Base64` APIs.
+   This is the critical external risk and cannot be resolved from the
+   repository.
+2. **Android 7.0/7.1 runtime compatibility is not validated.** The v1.0.3 RC
+   enables core desugaring and replaces `java.util.Base64` with pure Kotlin,
+   with zero `NewApi` lint errors, but no API 24/25 device or emulator test has
+   been performed.
 3. **Play Protect classification is unconfirmed** without the exact message or
    screenshot. Advanced Protection is a separate device restriction.
 4. **App Check enforcement and deployed Firestore rules are unverified.**
 5. **No real-device, Google Sign-In, live Firestore, or R8 runtime test was
-   performed** for v1.0.2.
-6. **One transitive Guava advisory** remains in the published dependency graph;
-   no reachable SŌRA code path was identified, but an upgrade is recommended.
-7. **PII appears in release `Log.e` output** in the Firestore error path.
+   performed** for v1.0.3 (or v1.0.2).
+6. **Local v1.0.3 RC is not published.** v1.0.2 remains the last published
+   Android artifact; no Console action, branch push, GitHub release edit, or
+   deployment was performed.
+7. **Published v1.0.2 still has the old transitive Guava advisory and the old
+   PII logging behavior.** Those are remediated only in the local v1.0.3 RC,
+   which awaits owner approval, device validation, and (if pursued) Limited
+   Distribution Console registration.
 
 ## 13. Manual owner actions
 
@@ -469,22 +554,24 @@ owner cannot truthfully provide.
 6. After registration, authorize each test device on the **Devices** page using
    the QR/link flow. Keep the total at or below 50; remove old devices before
    adding new ones.
-7. Verify the published APK hash before installing. Test on Android 8.0+ until
-   the Android 7.x compatibility issue is fixed.
-8. Test install, update, Google Sign-In, live Firestore sync, App Check,
-   account deletion, and restart/offline behavior on the authorized device.
+7. Verify the intended APK hash before installing. Test the v1.0.3 RC on
+   physical/emulator Android 7.0/7.1 (API 24/25), Android 8+, and a current
+   Android device to validate desugared startup and R8 behavior; also run the
+   existing Android 8+ coverage if API 24/25 hardware is unavailable.
+8. Test install, update, Google Sign-In (including no-account-on-device),
+   Firestore sync/offline queue recovery, account deletion with recent
+   re-authentication, local Ollama/streaming tutor, Vision/OCR capture, and
+   Arabic RTL layouts on the authorized device.
 9. Capture the exact Play Protect/Advanced Protection messages. Do not disable
    Play Protect, App Check, Firebase rules, or Advanced Protection. If Play
    Protect incorrectly flags the app, use the official appeal page in section 8.
 10. In Firebase Console, confirm App Check enforcement for Firestore/Auth/
     Firebase AI and confirm the deployed Firestore rules match this repository.
-11. For the next release, plan and approve:
-    - Guava upgrade to `33.7.2-android` or later;
-    - core library desugaring (or a documented `minSdk 26` decision) to fix the
-      30 `NewApi` lint errors;
-    - removal of PII from release `Log.e` output;
-    - dependency updates and a fresh lint/test/release/signature audit;
-    - a new `versionCode`/`versionName` before publishing.
+11. Approve publication of v1.0.3 only after the Console/device checks pass.
+    The local candidate hashes are recorded in section 5.2; if a release is
+    published later, record the exact distributed artifact hashes here and keep
+    the v1.0.2 record as historical. Do not publish the local RC without owner
+    approval.
 12. Keep the existing release keystore and passwords backed up securely and
     offline. Never commit, upload, print, or share them.
 
@@ -492,20 +579,28 @@ owner cannot truthfully provide.
 
 - **Artifact and signing integrity: READY.** The published v1.0.2 APK is signed
   with the expected existing release certificate, passes v2 signature and
-  zipalign verification, matches the published SHA-256, and is not debuggable.
-- **Security posture: acceptable for Limited Distribution, with findings.** The
-  app has minimal permissions, no obvious malicious behavior, restricted
-  cleartext traffic, backup exclusions, App Check provider setup, deny-by-default
-  Firestore rules, and R8 release hardening. The Guava advisory has no
-  identified reachable path, but should be fixed in the next release; PII logging
-  should also be removed.
-- **Limited Distribution distribution: NOT YET FULLY READY.** The package-name
-  eligibility restriction is a critical external unknown, Android 7.x
-  compatibility is not validated, and Console registration, device
-  authorization, Play Protect classification, App Check enforcement, and
-  real-device runtime behavior remain owner actions. No registration, device
-  authorization, appeal, deployment, or release was performed here.
+  zipalign verification, and matches its published SHA-256. The local v1.0.3
+  APK/AAB are signed with the same unchanged certificate, pass v2/jarsigner and
+  zipalign verification, and are not debuggable.
+- **Automated v1.0.3 release hygiene: PASS for the local RC.** Zero release
+  lint errors, 64 unit tests passing across 11 suites, signed APK/AAB builds
+  successful, OSV querybatch zero findings on both resolved graphs, production
+  logging sanitized to omit PII, and R8 debug-log stripping verified.
+- **Security posture: substantially improved in v1.0.3; external checks
+  pending.** The app has minimal permissions, restricted cleartext traffic,
+  backup exclusions, App Check provider setup, deny-by-default Firestore rules,
+  R8 release hardening, desugaring for API 24 compatibility, and the Guava
+  advisory fixed in the release graph. However, live device/Console behavior
+  remains unverified.
+- **Limited Distribution distribution: NOT YET FULLY READY.** Package-name
+  eligibility for the previously published application ID is a critical
+  external unknown; Console registration, device authorization, Play
+  Protect/Advanced Protection classification, App Check enforcement, deployed
+  Firestore rules, and real-device runtime behavior (including Android 7.x)
+  remain owner actions. No registration, device authorization, appeal,
+  deployment, push, or release was performed here.
 
-The owner can use this document to attempt registration and device testing, but
-must not claim that Limited Distribution registration or Play Protect clearance
-is complete until the Console and device evidence confirms it.
+The owner can use this document and the v1.0.3 RC for Console preparation and
+owner-controlled device testing, but must not claim that Limited Distribution
+registration or Play Protect clearance is complete until Console and device
+evidence confirms it.

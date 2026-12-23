@@ -7,6 +7,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -26,6 +27,8 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+
+private const val TAG = "Auth"
 
 private fun configuredGoogleWebClientId(context: Context): String? {
     val resourceId = context.resources.getIdentifier(
@@ -82,6 +85,8 @@ fun attemptAutoSignIn(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (_: NoCredentialException) {
+            onUnauthenticated()
         } catch (_: Exception) {
             onUnauthenticated()
         }
@@ -120,14 +125,17 @@ fun onGoogleSignInClicked(
             } else {
                 onAuthError(context.getString(R.string.auth_err_unexpected_cred))
             }
-        } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+        } catch (_: GetCredentialCancellationException) {
+            Log.w(TAG, "Google Sign-In flow cancelled or dismissed.")
             onAuthCancelled()
+        } catch (_: NoCredentialException) {
+            Log.w(TAG, "Google Sign-In found no matching device credential.")
+            onAuthError(context.getString(R.string.auth_err_no_credentials))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: context.getString(R.string.auth_err_failed))
+            Log.e(TAG, "Google Sign-In failed (${e.javaClass.simpleName})")
+            onAuthError(context.getString(R.string.auth_err_failed))
         }
     }
 }
@@ -141,8 +149,8 @@ fun signOut(
         withContext(NonCancellable) {
             try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
-            } catch (e: Exception) {
-                Log.w("Auth", "Failed to clear credential state: ${e.message}")
+            } catch (_: Exception) {
+                Log.w(TAG, "Failed to clear credential state.")
             } finally {
                 Firebase.auth.signOut()
                 onSignOutComplete()
