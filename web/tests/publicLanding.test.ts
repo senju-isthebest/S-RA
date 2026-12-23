@@ -77,6 +77,33 @@ describe('restored public landing page', () => {
     }
   });
 
+  it('advertises the v1.0.3 Android release while preserving Windows downloads', () => {
+    expect(releaseManifest.latestVersion).toBe('1.0.3');
+    expect(releaseManifest.releaseNotesUrl).toBe('https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.3');
+
+    const android = releaseManifest.artifacts.find((asset) => asset.id === 'android-apk');
+    if (!android) throw new Error('Expected Android artifact in release manifest');
+    expect(android.version).toBe('1.0.3');
+    expect(android.fileSizeBytes).toBe(7077776);
+    expect(android.sha256).toBe('C9C62DAA171095EFA152034D46B967210854CC1AE09F024D9A8A0FBE3D93ED38');
+    expect(android.downloadUrl).toBe('https://github.com/senju-isthebest/S-RA/releases/download/v1.0.3/app-release.apk');
+
+    const windows = releaseManifest.artifacts.filter((asset) => asset.id.startsWith('windows-'));
+    expect(windows.map((asset) => asset.downloadUrl)).toEqual([
+      'https://github.com/senju-isthebest/S-RA/releases/download/v1.0.2/SORA-Setup-1.0.2-x64.exe',
+      'https://github.com/senju-isthebest/S-RA/releases/download/v1.0.2/SORA-Setup-1.0.2-x64.msi'
+    ]);
+
+    const html = renderToStaticMarkup(createElement(LandingPage, {
+      lang: 'en',
+      onLangChange: vi.fn(),
+      onNavigate: vi.fn(),
+      isAuthed: false
+    }));
+    expect(html).toContain('Official SŌRA 1.0.3 release assets.');
+    expect(html).toContain(`href="${android.downloadUrl}"`);
+  });
+
   it('localizes the iPhone instructions for Arabic and RTL', () => {
     const html = renderToStaticMarkup(createElement(LandingPage, {
       lang: 'ar',
