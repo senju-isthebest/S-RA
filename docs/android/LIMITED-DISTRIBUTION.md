@@ -306,11 +306,25 @@ intentionally enabled Advanced Protection, external APK installs may remain
 blocked by design. Use a device/source permitted by the owner's security policy,
 or follow Google's Advanced Protection guidance.
 
+**Observed on 2026-12-23 (owner-supplied device screenshot):** attempting to
+install the downloaded `app-release (1).apk` (7.08 MB, matching the published
+v1.0.3 size) showed the Play Protect dialog **"App blocked by Advanced
+Protection"** for **SŌRA**, with the text: *"Advanced Protection only allows
+apps from Google Play and other app stores pre-installed on your phone."* This
+is the device-level Advanced Protection restriction above, **not** a malware
+classification of the APK. The APK's signature and SHA-256 are unchanged and
+verified; no rebuild, re-sign, or version change will bypass this device policy.
+Use an owner-controlled test device where Advanced Protection is not enabled
+for sideload testing, or distribute through Google Play for users who keep
+Advanced Protection enabled. Do not attempt to evade or disable the device
+security policy.
+
 ### 8.2 Subsequent Google Play Protect message
 
-The exact text and screenshot of the later Play Protect message were not
-available during this audit, so it cannot be definitively classified. Play
-Protect can:
+The owner screenshot received on 2026-12-23 captured the **Advanced Protection**
+block described in section 8.1, not a Play Protect malware scan or warning. No
+separate Play Protect scan/harmful-app message is currently evidenced.
+Play Protect can otherwise:
 
 - prompt to scan an app installed from outside Google Play;
 - send an unknown app to Google for code-level evaluation (if the user enabled
@@ -535,8 +549,11 @@ describe the published v1.0.2 baseline only.
    v1.0.3 release enables core desugaring and replaces `java.util.Base64` with
    pure Kotlin, with zero `NewApi` lint errors, but no API 24/25 device or
    emulator test has been performed.
-3. **Play Protect classification is unconfirmed** without the exact message or
-   screenshot. Advanced Protection is a separate device restriction.
+3. **Advanced Protection block observed; Play Protect malware classification
+   unconfirmed.** The owner screenshot confirms a device-level *App blocked by
+   Advanced Protection* dialog, not a Play Protect malware classification.
+   Advanced Protection is a separate device restriction and is not removed by
+   rebuilding, re-signing, or Limited Distribution registration.
 4. **App Check enforcement and deployed Firestore rules are unverified.**
 5. **No real-device, Google Sign-In, live Firestore, or R8 runtime test was
    performed** for v1.0.3 (or v1.0.2).

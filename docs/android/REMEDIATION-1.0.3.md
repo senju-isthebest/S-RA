@@ -334,11 +334,14 @@ while the published v1.0.2 asset remains untouched.
    enforcement for Firestore/Auth/Firebase AI and confirm the deployed Firestore
    rules match `firestore.rules`. Do not weaken rules or enforcement to make
    testing easier.
-6. **Play Protect/Advanced Protection classification is unknown:** capture the
-   exact message/screenshot before drawing conclusions. `App blocked by
-   Advanced Protection` is a device restriction, not proof of malware. Do not
-   disable Play Protect or attempt evasion; use the official appeal path if a
-   warning/block is incorrect.
+6. **Advanced Protection block observed; Play Protect malware classification
+   remains unconfirmed.** The owner screenshot shows *App blocked by Advanced
+   Protection* on the install attempt, which is a device policy restriction, not
+   proof of malware. Do not disable Advanced Protection/Play Protect or attempt
+   evasion; use a test device where Advanced Protection is not enabled or
+   distribute via Google Play for users who keep it enabled. If a genuine Play
+   Protect warning/block appears elsewhere, capture its exact message and use
+   the official appeal path.
 7. **Published release state:** v1.0.3 is published on GitHub and the official
    website, with v1.0.2 retained as an older release. Google Limited
    Distribution registration and device validation remain unperformed and are
