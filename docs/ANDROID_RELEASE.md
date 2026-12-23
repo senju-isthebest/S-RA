@@ -87,7 +87,7 @@ The build fails if `app/google-services.json` is missing/invalid, package mismat
 
 **Status:** published on 2026-12-23 as the official GitHub release
 [`v1.0.3`](https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.3) and
-deployed to the official SŌRA website (`https://s-ra.pages.dev/`). The
+deployed to the official SŌRA website (`https://sorahub.pages.dev/`). The
 production `/releases/latest.json` advertises Android **1.0.3**, and the
 published APK/AAB were downloaded and hash-verified. v1.0.2 remains available
 as an older release. No Google Developer Console / Limited Distribution

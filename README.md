@@ -11,7 +11,7 @@ It includes three clients:
 The clients share the same goal: keep study work organized, support offline work where implemented, and provide AI-assisted learning through configurable providers.
 
 <p align="center">
-  <a href="https://s-ra.pages.dev/">Open SŌRA Web</a>
+  <a href="https://sorahub.pages.dev/">Open SŌRA Web</a>
   ·
   <a href="https://github.com/senju-isthebest/S-RA/releases">Download releases</a>
   ·
@@ -66,7 +66,7 @@ The clients share the same goal: keep study work organized, support offline work
 
 The hosted web application is available at:
 
-**https://s-ra.pages.dev/**
+**https://sorahub.pages.dev/**
 
 For Android and Windows installers, use the project's [GitHub Releases](https://github.com/senju-isthebest/S-RA/releases) page. Release assets are distributed separately from the hosted web application.
 

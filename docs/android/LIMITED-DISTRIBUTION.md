@@ -6,7 +6,7 @@ package registration, device authorization, Play Protect appeal, or Google
 Console action was performed. The signed **v1.0.3 (`versionCode` 4)** release
 was published on 2026-12-23 as the official GitHub release
 ([`v1.0.3`](https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.3)) and
-advertised by the official SŌRA website (`https://s-ra.pages.dev/`); v1.0.2
+advertised by the official SŌRA website (`https://sorahub.pages.dev/`); v1.0.2
 remains available as an older release. See
 [`REMEDIATION-1.0.3.md`](REMEDIATION-1.0.3.md) for the full remediation and
 verification report.

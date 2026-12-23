@@ -12,7 +12,7 @@ modified, replaced, or re-uploaded.
 **Release status:** signed APK and AAB were built, verified, and published on
 2026-12-23 as the official GitHub release
 [`v1.0.3`](https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.3). The
-official SŌRA website (`https://s-ra.pages.dev/`) advertises v1.0.3 and serves
+official SŌRA website (`https://sorahub.pages.dev/`) advertises v1.0.3 and serves
 its working APK download link; the published assets were downloaded and
 hash-verified after publication. No Google Developer Console or Firebase Console
 action was performed, and no real-device runtime test was possible in this

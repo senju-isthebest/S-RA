@@ -45,7 +45,7 @@ const copy = {
     iosOpenSafari: 'Open SŌRA in Safari',
     iosGuideSteps: [
       ['Safari', 'Open Safari on your iPhone or iPad.'],
-      ['Visit SŌRA', 'Visit https://s-ra.pages.dev/'],
+      ['Visit SŌRA', 'Visit https://sorahub.pages.dev/'],
       ['Sign in', 'Sign in to your SŌRA account.'],
       ['Share', 'Tap the Share button in Safari.'],
       ['Home Screen', 'Scroll down and choose “Add to Home Screen”.'],
@@ -119,7 +119,7 @@ const copy = {
     iosOpenSafari: 'افتح SŌRA في Safari',
     iosGuideSteps: [
       ['Safari', 'افتح Safari على iPhone أو iPad.'],
-      ['افتح SŌRA', 'انتقل إلى https://s-ra.pages.dev/'],
+      ['افتح SŌRA', 'انتقل إلى https://sorahub.pages.dev/'],
       ['تسجيل الدخول', 'سجّل الدخول إلى حساب SŌRA.'],
       ['مشاركة', 'اضغط زر المشاركة في Safari.'],
       ['الشاشة الرئيسية', 'مرّر للأسفل واختر «إضافة إلى الشاشة الرئيسية».'],
@@ -161,7 +161,7 @@ const copy = {
   },
 } as const;
 
-const productionWebUrl = 'https://s-ra.pages.dev/';
+const productionWebUrl = 'https://sorahub.pages.dev/';
 const iosGuideIcons = ['◉', '↗', '⇥', '↑', '☷', '▣', '＋', '⌂'];
 
 function EmberField() {

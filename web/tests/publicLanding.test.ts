@@ -69,7 +69,7 @@ describe('restored public landing page', () => {
     expect(html).toContain('Add to iPhone');
     expect(html).toContain('class="ios-guide-dialog"');
     expect(html).toContain('This is not an App Store download.');
-    expect(html).toContain(`href="https://s-ra.pages.dev/"`);
+    expect(html).toContain(`href="https://sorahub.pages.dev/"`);
     expect(html).toContain('Open SŌRA in Safari');
     expect(html.match(/class="ios-guide-step"/g)).toHaveLength(8);
     if (verifiedMacAssets.length === 0) {
