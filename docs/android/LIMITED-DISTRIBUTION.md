@@ -1,15 +1,16 @@
 # SŌRA Android — Limited Distribution Readiness
 
-Status as of **2026-12-23**. This document prepares the owner for Google's
+Status as of **2026-12-25**. This document prepares the owner for Google's
 Android Developer Console **Limited Distribution** flow. No Google account,
 package registration, device authorization, Play Protect appeal, or Google
-Console action was performed. The signed **v1.0.3 (`versionCode` 4)** release
-was published on 2026-12-23 as the official GitHub release
-([`v1.0.3`](https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.3)) and
-advertised by the official SŌRA website (`https://sorahub.pages.dev/`); v1.0.2
-remains available as an older release. See
-[`REMEDIATION-1.0.3.md`](REMEDIATION-1.0.3.md) for the full remediation and
-verification report.
+Console action was performed. The signed **v1.0.4 (`versionCode` 5)** release
+was published on 2026-12-25 as the official GitHub release
+([`v1.0.4`](https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.4)) and
+advertised by the official SŌRA website (`https://sorahub.pages.dev/`). It fixes
+the v1.0.3 Google Sign-In resource-shrinking regression; v1.0.3 and v1.0.2
+remain available as older releases. See
+[`REMEDIATION-1.0.4.md`](REMEDIATION-1.0.4.md) and the v1.0.3
+[`REMEDIATION-1.0.3.md`](REMEDIATION-1.0.3.md) for details.
 
 Official references used:
 
@@ -100,8 +101,8 @@ Play, so this specific transfer restriction should not apply, but the
 | --- | --- |
 | Application ID / package name | `com.aistudio.sora.kxmzqr` |
 | App name | SŌRA |
-| Latest published version | `1.0.3` (`versionCode` 4), published on GitHub and the website |
-| Previous published version | `1.0.2` (`versionCode` 3), retained as an older release |
+| Latest published version | `1.0.4` (`versionCode` 5), published on GitHub and the website |
+| Previous published versions | `1.0.3` (`versionCode` 4, superseded due to Sign-In regression); `1.0.2` (`versionCode` 3), retained as older releases |
 | Signing certificate SHA-256 | `aea447b21fd92ae896f091fb65c8c636d04d20b7670db21616f141f473e3fa7f` |
 | Signing certificate DN | `CN=SORA Release, OU=SORA Mobile, O=SORA, C=US` |
 | Key algorithm / size | RSA 2048-bit |
@@ -149,8 +150,8 @@ not attempt to work around it; use the Console/support path.
 
 The signing identity above is unchanged. Use it for package registration and
 for every update. Do not choose a different version only to affect registration:
-the Console's package-name rules are the source of truth. The published v1.0.3
-apk is the artifact to verify for testing and registration; Limited
+the Console's package-name rules are the source of truth. The published v1.0.4
+APK is the artifact to verify for testing and registration; Limited
 Distribution registration itself has not been attempted.
 
 ## 5. Artifact and signing verification
@@ -195,50 +196,47 @@ Never distribute an unsigned APK, a re-signed APK, or an APK whose SHA-256 does
 not match the published release. A different signing key would break updates
 and invalidate the registration.
 
-### 5.2 Published v1.0.3 signed release (2026-12-23)
+### 5.2 Published v1.0.4 signed release (2026-12-25)
 
-Built and verified on **2026-12-23** with the unchanged release signing
-identity. The APK, AAB, and `SHA256SUMS.txt` are attached to the official
-GitHub release
-[`v1.0.3`](https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.3), and
+Built and verified on **2026-12-25** with the unchanged release signing
+identity. It fixes v1.0.3's missing `default_web_client_id` resource by
+retaining the string during resource shrinking (`res/raw/keep.xml`); `aapt2
+dump resources` on the packaged APK confirms `string/default_web_client_id` is
+present and non-empty. The APK, AAB, and `SHA256SUMS.txt` are attached to the
+official GitHub release
+[`v1.0.4`](https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.4), and
 the website release manifest advertises the APK.
 
 - **APK path:** `app/build/outputs/apk/release/app-release.apk`
-- **APK size:** **7,077,776 bytes**
-- **APK SHA-256:** `C9C62DAA171095EFA152034D46B967210854CC1AE09F024D9A8A0FBE3D93ED38`
-- **Published APK URL:** `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.3/app-release.apk`
+- **APK size:** **7,077,904 bytes**
+- **APK SHA-256:** `280454AAC6AFEF6570AD27AD89D10F74A68CF642F0F152EDE3444A71C08910D0`
+- **Published APK URL:** `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.4/app-release.apk`
 - **AAB path:** `app/build/outputs/bundle/release/app-release.aab`
-- **AAB size:** **11,811,268 bytes**
-- **AAB SHA-256:** `82F8481C7417668FA598E41F20F1C3B7FE9BA01FF55A0832B27BDDEE5B3EFEAF`
-- **Published AAB URL:** `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.3/app-release.aab`
-
-- **APK path:** `app/build/outputs/apk/release/app-release.apk`
-- **APK size:** **7,077,776 bytes**
-- **APK SHA-256:** `C9C62DAA171095EFA152034D46B967210854CC1AE09F024D9A8A0FBE3D93ED38`
-- **AAB path:** `app/build/outputs/bundle/release/app-release.aab`
-- **AAB size:** **11,811,268 bytes**
-- **AAB SHA-256:** `82F8481C7417668FA598E41F20F1C3B7FE9BA01FF55A0832B27BDDEE5B3EFEAF`
+- **AAB size:** **11,811,366 bytes**
+- **AAB SHA-256:** `B3ABCF12555B909CBF5750493A1810282A3CC887235C291CD0C2283DFAA36CBC`
+- **Published AAB URL:** `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.4/app-release.aab`
 - **Package:** `com.aistudio.sora.kxmzqr`
-- **Version:** `1.0.3` (`versionCode` 4)
+- **Version:** `1.0.4` (`versionCode` 5)
 - **minSdk / targetSdk / compileSdk:** 24 / 36 / 36.1
 - **APK signing:** `apksigner verify` passes; APK Signature Scheme v2 is true
   (v1/v3/v3.1/v4 false); one signer; DN
   `CN=SORA Release, OU=SORA Mobile, O=SORA, C=US`; RSA 2048-bit; certificate
   SHA-256 `aea447b21fd92ae896f091fb65c8c636d04d20b7670db21616f141f473e3fa7f`.
-- **AAB signing:** `jarsigner -verify` reports `jar verified`; `keytool`
-  certificate SHA-256 is
-  `AE:A4:47:B2:1F:D9:2A:E8:96:F0:91:FB:65:C8:C6:36:D0:4D:20:B7:67:0D:B2:16:16:F1:41:F4:73:E3:FA:7F`,
-  matching the same release certificate.
+- **AAB signing:** `jarsigner -verify` reports `jar verified` with the same
+  release certificate.
 - **Alignment/debug:** `zipalign -c -v 4` passes; APK is not debuggable.
 - **Automated gates:** release Lint 0 errors / 157 non-blocking warnings;
   64 unit tests pass; OSV querybatch reports 0 findings for 184 release
   coordinates and 230 unit-test coordinates.
 
-The published v1.0.3 artifacts were downloaded from GitHub after publication and
-their SHA-256 hashes matched the values above. The published v1.0.2 artifact
-remains untouched. Never distribute an unsigned APK, a re-signed APK, or an APK
-whose SHA-256 does not match the published release. A different signing key
-would break updates and invalidate the registration.
+The published v1.0.4 artifacts were downloaded from GitHub after publication and
+their SHA-256 hashes matched the values above. The v1.0.3 release remains
+untouched as an older, superseded release (7,077,776 bytes, SHA-256
+`C9C62DAA171095EFA152034D46B967210854CC1AE09F024D9A8A0FBE3D93ED38`; missing
+packaged `default_web_client_id`). The published v1.0.2 artifact remains
+untouched. Never distribute an unsigned APK, a re-signed APK, or an APK whose
+SHA-256 does not match the published release. A different signing key would
+break updates and invalidate the registration.
 
 ## 6. Device authorization (up to 50 devices)
 
@@ -556,13 +554,14 @@ describe the published v1.0.2 baseline only.
    rebuilding, re-signing, or Limited Distribution registration.
 4. **App Check enforcement and deployed Firestore rules are unverified.**
 5. **No real-device, Google Sign-In, live Firestore, or R8 runtime test was
-   performed** for v1.0.3 (or v1.0.2).
-6. **v1.0.3 is published on GitHub and the official website.** The release was
-   published on 2026-12-23 with the signed APK, AAB, and checksums; no Google
+   performed** for v1.0.4 (or earlier releases). v1.0.3's missing packaged
+   `default_web_client_id` is fixed and verified in v1.0.4's APK resources.
+6. **v1.0.4 is published on GitHub and the official website.** The release was
+   published on 2026-12-25 with the signed APK, AAB, and checksums; no Google
    Developer Console, device authorization, or Play Protect action was
    performed.
 7. **Published v1.0.2 still has the old transitive Guava advisory and the old
-   PII logging behavior.** Those are remediated in the published v1.0.3 release,
+   PII logging behavior.** Those are remediated in the published v1.0.4 release,
    which still requires device validation and (if pursued) Limited Distribution
    Console registration.
 
@@ -589,7 +588,7 @@ owner cannot truthfully provide.
 6. After registration, authorize each test device on the **Devices** page using
    the QR/link flow. Keep the total at or below 50; remove old devices before
    adding new ones.
-7. Verify the intended APK hash before installing. Test the v1.0.3 RC on
+7. Verify the intended APK hash before installing. Test the v1.0.4 release on
    physical/emulator Android 7.0/7.1 (API 24/25), Android 8+, and a current
    Android device to validate desugared startup and R8 behavior; also run the
    existing Android 8+ coverage if API 24/25 hardware is unavailable.
@@ -602,10 +601,10 @@ owner cannot truthfully provide.
    Protect incorrectly flags the app, use the official appeal page in section 8.
 10. In Firebase Console, confirm App Check enforcement for Firestore/Auth/
     Firebase AI and confirm the deployed Firestore rules match this repository.
-11. Validate the published v1.0.3 release on authorized devices and record the
-    exact distributed artifact hashes in section 5.2; keep the v1.0.2 record as
-    historical. Do not claim Limited Distribution registration until the
-    Console and device checks pass.
+11. Validate the published v1.0.4 release on authorized devices and record the
+    exact distributed artifact hashes in section 5.2; keep the v1.0.2/v1.0.3
+    records as historical. Do not claim Limited Distribution registration until
+    the Console and device checks pass.
 12. Keep the existing release keystore and passwords backed up securely and
     offline. Never commit, upload, print, or share them.
 
@@ -613,14 +612,16 @@ owner cannot truthfully provide.
 
 - **Artifact and signing integrity: READY.** The published v1.0.2 APK remains
   unchanged and is signed with the expected existing release certificate. The
-  published v1.0.3 APK/AAB are signed with the same unchanged certificate, pass
-  v2/jarsigner and zipalign verification, and are not debuggable; their
-  published GitHub asset hashes match the local build.
-- **Automated v1.0.3 release hygiene: PASS.** Zero release lint errors, 64 unit
+  published v1.0.4 APK/AAB are signed with the same unchanged certificate, pass
+  v2/jarsigner and zipalign verification, are not debuggable, and their
+  published GitHub asset hashes match the local build. The final APK includes
+  `string/default_web_client_id`; the superseded v1.0.3 APK did not.
+- **Automated v1.0.4 release hygiene: PASS.** Zero release lint errors, 64 unit
   tests passing across 11 suites, signed APK/AAB builds successful, OSV
   querybatch zero findings on both resolved graphs, production logging sanitized
-  to omit PII, and R8 debug-log stripping verified.
-- **Security posture: substantially improved in v1.0.3; external checks
+  to omit PII, R8 debug-log stripping verified, and the packaged Sign-In
+  resource verified present.
+- **Security posture: substantially improved in v1.0.4; external checks
   pending.** The app has minimal permissions, restricted cleartext traffic,
   backup exclusions, App Check provider setup, deny-by-default Firestore rules,
   R8 release hardening, desugaring for API 24 compatibility, and the Guava
@@ -633,9 +634,9 @@ owner cannot truthfully provide.
   Firestore rules, and real-device runtime behavior (including Android 7.x)
   remain owner actions. No Google Developer Console registration, device
   authorization, appeal, or Play Protect verification was performed; the
-  v1.0.3 GitHub/website publication is complete.
+  v1.0.4 GitHub/website publication is complete.
 
-The owner can use this document and the published v1.0.3 release for Console
+The owner can use this document and the published v1.0.4 release for Console
 preparation and owner-controlled device testing, but must not claim that
 Limited Distribution registration or Play Protect clearance is complete until
 Console and device evidence confirms it.

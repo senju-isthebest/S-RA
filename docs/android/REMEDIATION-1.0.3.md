@@ -1,5 +1,9 @@
 # SORA Android v1.0.3 Remediation and Release Report
 
+> **Superseded by [v1.0.4](REMEDIATION-1.0.4.md) (2026-12-25):** the published
+> v1.0.3 APK had `default_web_client_id` removed by release resource shrinking,
+> breaking Google Sign-In. v1.0.4 retains that resource via `res/raw/keep.xml`.
+
 Status date: **2026-12-23**
 
 This report records the Android engineering remediation performed for the

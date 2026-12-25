@@ -1,6 +1,6 @@
 {
-  "latestVersion": "1.0.3",
-  "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.3",
+  "latestVersion": "1.0.4",
+  "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.4",
   "artifacts": [
     {
       "fileSizeBytes": 165206908,
@@ -45,24 +45,25 @@
       "sha256": "6C431FC3A600B359E6F27AC1AA68EAF00AB53C5555893139F12839E413893FAE"
     },
     {
-      "fileSizeBytes": 7077776,
+      "fileSizeBytes": 7077904,
       "id": "android-apk",
       "installerType": "APK",
       "arch": "Android (APK)",
       "availability": "available",
       "name": "Android APK",
-      "downloadUrl": "https://github.com/senju-isthebest/S-RA/releases/download/v1.0.3/app-release.apk",
-      "version": "1.0.3",
+      "downloadUrl": "https://github.com/senju-isthebest/S-RA/releases/download/v1.0.4/app-release.apk",
+      "version": "1.0.4",
       "platform": "Android",
       "minOs": "Android 7.0+ (minSdk 24)",
-      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.3",
-      "note": "Signed Android 1.0.3 APK (versionCode 4), built with the existing AI Studio release upload key. Security and compatibility remediation: core library desugaring and pure-Kotlin Base64 fallback for Android 7.x, Guava 33.7.2-android fixing CVE-2026-102554 / GHSA-xxph-c9ww-hj94, PII removed from production logs, safer sync queue and document persistence. Verified with 64 Android unit/Robolectric tests, zero release Lint errors, and an OSV scan with zero findings; no physical Android device testing was performed for 1.0.3. SHA-256 and size verified against the published release artifact.",
+      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.4",
+      "note": "Signed Android 1.0.4 APK (versionCode 5), built with the existing AI Studio release upload key. Fixes the v1.0.3 Google Sign-In failure by retaining the generated default_web_client_id string through release resource shrinking (res/raw/keep.xml); verified present in the packaged APK. Includes all v1.0.3 security and compatibility remediation: core library desugaring for Android 7.x, Guava 33.7.2-android fixing CVE-2026-102554 / GHSA-xxph-c9ww-hj94, PII removed from production logs, safer sync queue and document persistence. Verified with 64 Android unit/Robolectric tests, zero release Lint errors, OSV scan with zero findings, and published asset SHA-256/size checks; interactive Google Sign-In on a physical device was not re-tested in this environment. Update over v1.0.3 to preserve app data.",
       "installSteps": [
         "Download the APK from the official SORA download button.",
         "Allow install from a trusted source if Android prompts you.",
+        "If v1.0.3 is installed, update in place to keep app data; otherwise install v1.0.4.",
         "Open SORA and sign in."
       ],
-      "sha256": "C9C62DAA171095EFA152034D46B967210854CC1AE09F024D9A8A0FBE3D93ED38"
+      "sha256": "280454AAC6AFEF6570AD27AD89D10F74A68CF642F0F152EDE3444A71C08910D0"
     },
     {
       "fileSizeBytes": null,
@@ -72,10 +73,10 @@
       "availability": "unsupported",
       "name": "macOS (DMG)",
       "downloadUrl": "",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "platform": "macOS",
       "minOs": "macOS (to be verified)",
-      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.3",
+      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.4",
       "note": "macOS installer is not yet published. A verified build requires macOS packaging, Apple signing, and notarization.",
       "installSteps": [
         "Download the DMG from the official SORA download button.",
@@ -92,10 +93,10 @@
       "availability": "unsupported",
       "name": "macOS (ZIP)",
       "downloadUrl": "",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "platform": "macOS",
       "minOs": "macOS (to be verified)",
-      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.3",
+      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.4",
       "note": "macOS installer is not yet published. A verified build requires macOS packaging, Apple signing, and notarization.",
       "installSteps": [
         "Download the ZIP from the official SORA download button.",
@@ -112,10 +113,10 @@
       "availability": "available",
       "name": "SORA Web App (PWA)",
       "downloadUrl": "",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "platform": "iPhone & iPad",
       "minOs": "iOS/iPadOS Safari (modern)",
-      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.3",
+      "releaseNotesUrl": "https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.4",
       "note": "No native iOS App Store app is claimed. PWA install is the supported path.",
       "installSteps": [
         "Open SORA in Safari on iPhone/iPad.",
@@ -128,5 +129,5 @@
   ],
   "channel": "stable",
   "product": "SORA",
-  "releaseDate": "2026-12-23"
+  "releaseDate": "2026-12-25"
 }

@@ -4,12 +4,12 @@ This document summarizes the Android release configuration (Task 7) and the manu
 
 For the free, up-to-50-device **Android Developer Console Limited Distribution** workflow (package-name eligibility, package registration, device authorization, APK verification, and Play Protect/Advanced Protection troubleshooting), see [`docs/android/LIMITED-DISTRIBUTION.md`](android/LIMITED-DISTRIBUTION.md).
 
-For the system-by-system v1.0.3 remediation record, exact test/build evidence, artifact hashes, and remaining blockers, see [`docs/android/REMEDIATION-1.0.3.md`](android/REMEDIATION-1.0.3.md).
+For the system-by-system v1.0.3 remediation record, exact test/build evidence, artifact hashes, and remaining blockers, see [`docs/android/REMEDIATION-1.0.3.md`](android/REMEDIATION-1.0.3.md). For the v1.0.4 Google Sign-In resource-shrinking fix, see [`docs/android/REMEDIATION-1.0.4.md`](android/REMEDIATION-1.0.4.md).
 
 ## Release Build Configuration (`app/build.gradle.kts`)
 
 - **Application ID**: `com.aistudio.sora.kxmzqr` (unchanged)
-- **Version**: `versionName = "1.0.3"`, `versionCode = 4` (official GitHub and website release)
+- **Version**: `versionName = "1.0.4"`, `versionCode = 5` (official GitHub and website release)
 - **Target / Min SDK**: `minSdk = 24`, `targetSdk = 36`, `compileSdk = 36.1` (minor API level 1)
 - **API compatibility**: core library desugaring is enabled with
   `com.android.tools:desugar_jdk_libs:2.1.5`; `SecurityManager` uses the
@@ -83,16 +83,26 @@ gradle :app:verifyReleaseGoogleServicesResources :app:assembleRelease --no-daemo
 
 The build fails if `app/google-services.json` is missing/invalid, package mismatches, Web OAuth client is missing, or generated `default_web_client_id` is absent.
 
-## Official Release: v1.0.3 (`versionCode` 4)
+## Official Release: v1.0.4 (`versionCode` 5)
 
-**Status:** published on 2026-12-23 as the official GitHub release
-[`v1.0.3`](https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.3) and
+**Status:** published on 2026-12-25 as the official GitHub release
+[`v1.0.4`](https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.4) and
 deployed to the official SŌRA website (`https://sorahub.pages.dev/`). The
-production `/releases/latest.json` advertises Android **1.0.3**, and the
-published APK/AAB were downloaded and hash-verified. v1.0.2 remains available
-as an older release. No Google Developer Console / Limited Distribution
+production `/releases/latest.json` advertises Android **1.0.4**, and the
+published APK/AAB were downloaded and hash-verified. v1.0.3 and v1.0.2 remain
+available as older releases. No Google Developer Console / Limited Distribution
 registration was performed.
 
+- **Fix:** `AuthHelper` resolves `default_web_client_id` via
+  `Resources.getIdentifier()`, so Release resource shrinking removed the
+  generated string from the v1.0.3 APK even though the pre-shrink build verifier
+  passed. v1.0.4 adds `app/src/main/res/raw/keep.xml` with
+  `tools:keep="@string/default_web_client_id"`. `aapt2 dump resources` on the
+  packaged release APK confirms `string/default_web_client_id` is present and
+  non-empty.
+- **Regression:** v1.0.3 Google Sign-In showed "Google Sign-In configuration
+  missing: default_web_client_id not found". v1.0.3 remains published unchanged;
+  users should install/update to v1.0.4 (same signing key, `versionCode` 5).
 - **Automated results:** `:app:testDebugUnitTest` passed **64 tests / 11
   suites / 0 failures/errors/skipped**; `:app:lintRelease` passed with **0
   errors** and 157 non-blocking warnings; `:app:verifyReleaseGoogleServicesResources`,
@@ -104,21 +114,29 @@ registration was performed.
   APK Signature Scheme v2 verified; zipalign passed; AAB signer verified with
   the same certificate.
 - **APK:** `app/build/outputs/apk/release/app-release.apk`
-  — **7,077,776 bytes**,
-  SHA-256 `C9C62DAA171095EFA152034D46B967210854CC1AE09F024D9A8A0FBE3D93ED38`;
+  — **7,077,904 bytes**,
+  SHA-256 `280454AAC6AFEF6570AD27AD89D10F74A68CF642F0F152EDE3444A71C08910D0`;
   published at
-  `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.3/app-release.apk`.
+  `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.4/app-release.apk`.
 - **AAB:** `app/build/outputs/bundle/release/app-release.aab`
-  — **11,811,268 bytes**,
-  SHA-256 `82F8481C7417668FA598E41F20F1C3B7FE9BA01FF55A0832B27BDDEE5B3EFEAF`;
+  — **11,811,366 bytes**,
+  SHA-256 `B3ABCF12555B909CBF5750493A1810282A3CC887235C291CD0C2283DFAA36CBC`;
   published at
-  `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.3/app-release.aab`.
+  `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.4/app-release.aab`.
 - **Dependency scan:** OSV returned **0 findings** for 184 resolved
   `releaseRuntimeClasspath` coordinates and 230 resolved
   `debugUnitTestRuntimeClasspath` coordinates.
-- **Publication state:** v1.0.3 is published on GitHub and served by the SŌRA
-  website; v1.0.2 remains available as an older release. Google Limited
+- **Publication state:** v1.0.4 is published on GitHub and served by the SŌRA
+  website; v1.0.3/v1.0.2 remain available as older releases. Google Limited
   Distribution eligibility/registration remains unconfirmed and unperformed.
+
+### Previous Release: v1.0.3 (`versionCode` 4, superseded)
+
+Published on 2026-12-23. It contained the v1.0.3 security/compatibility
+remediation but was **broken for Google Sign-In** because release resource
+shrinking stripped `default_web_client_id`; see `REMEDIATION-1.0.4.md`. The
+v1.0.3 GitHub assets remain untouched. Its APK was 7,077,776 bytes,
+SHA-256 `C9C62DAA171095EFA152034D46B967210854CC1AE09F024D9A8A0FBE3D93ED38`.
 
 ## Published v1.0.2 Android Release Status (historical, unchanged)
 
@@ -130,13 +148,15 @@ registration was performed.
 
 ## Remaining Manual Hardware Verification
 
-1. Install the v1.0.3 `:app:assembleRelease` APK on physical Android 7.0/7.1
+1. Install the v1.0.4 `:app:assembleRelease` APK on physical Android 7.0/7.1
    (API 24/25 if available), Android 8+, and a current-Android device/emulator;
    verify desugared startup, R8 behavior, Firestore listeners, and JSON
-   serialization. No real-device test was performed for v1.0.3.
-2. Verify Google Sign-In (including the "no Google account on device" path),
-   live Firestore sync, offline queue persistence/recovery, and account deletion
-   requiring recent re-authentication.
+   serialization. No real-device test was performed for v1.0.3/v1.0.4.
+2. Verify Google Sign-In on a physical device in v1.0.4 (the packaged
+   `default_web_client_id` resource is now present; the interactive flow itself
+   still requires device verification), including the "no Google account on
+   device" path, live Firestore sync, offline queue persistence/recovery, and
+   account deletion requiring recent re-authentication.
 3. Verify local Ollama (`http://<LAN-IP>:11434` / `http://10.0.2.2:11434`)
    connectivity, streaming tutor responses, and Vision/OCR page capture, plus
    App Check behavior with Firebase Console enforcement.
