@@ -77,16 +77,16 @@ describe('restored public landing page', () => {
     }
   });
 
-  it('advertises the v1.0.4 Android release while preserving Windows downloads', () => {
-    expect(releaseManifest.latestVersion).toBe('1.0.4');
-    expect(releaseManifest.releaseNotesUrl).toBe('https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.4');
+  it('advertises the v1.0.5 Android release while preserving Windows downloads', () => {
+    expect(releaseManifest.latestVersion).toBe('1.0.5');
+    expect(releaseManifest.releaseNotesUrl).toBe('https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.5');
 
     const android = releaseManifest.artifacts.find((asset) => asset.id === 'android-apk');
     if (!android) throw new Error('Expected Android artifact in release manifest');
-    expect(android.version).toBe('1.0.4');
-    expect(android.fileSizeBytes).toBe(7077904);
-    expect(android.sha256).toBe('280454AAC6AFEF6570AD27AD89D10F74A68CF642F0F152EDE3444A71C08910D0');
-    expect(android.downloadUrl).toBe('https://github.com/senju-isthebest/S-RA/releases/download/v1.0.4/app-release.apk');
+    expect(android.version).toBe('1.0.5');
+    expect(android.fileSizeBytes).toBe(7082760);
+    expect(android.sha256).toBe('E51A507D14798A42FF1C1E8DF5C0A7349E0D78F7501410D1AC8A565833CA0B3F');
+    expect(android.downloadUrl).toBe('https://github.com/senju-isthebest/S-RA/releases/download/v1.0.5/app-release.apk');
 
     const windows = releaseManifest.artifacts.filter((asset) => asset.id.startsWith('windows-'));
     expect(windows.map((asset) => asset.downloadUrl)).toEqual([
@@ -100,7 +100,7 @@ describe('restored public landing page', () => {
       onNavigate: vi.fn(),
       isAuthed: false
     }));
-    expect(html).toContain('Official SŌRA 1.0.4 release assets.');
+    expect(html).toContain('Official SŌRA 1.0.5 release assets.');
     expect(html).toContain(`href="${android.downloadUrl}"`);
   });
 

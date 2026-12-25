@@ -494,8 +494,8 @@ describe('SŌRA Web PWA', () => {
   });
 
   it('verifies service worker safety policies (bounded cache, no secrets/cross-origin caching)', () => {
-    expect(swSource).toContain('sora-static-v4');
-    expect(swSource).toContain('sora-shell-v4');
+    expect(swSource).toContain('sora-static-v5');
+    expect(swSource).toContain('sora-shell-v5');
     expect(swSource).toContain('url.origin !== self.location.origin');
     expect(swSource).toContain("url.searchParams.has('token')");
     expect(swSource).toContain('MAX_STATIC_ENTRIES');

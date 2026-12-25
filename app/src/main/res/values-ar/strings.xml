@@ -70,8 +70,16 @@
     <string name="auth_err_missing_client">إعدادات تسجيل الدخول عبر Google مفقودة: default_web_client_id غير موجود</string>
     <string name="auth_err_no_activity">يتطلب تسجيل الدخول سياق شاشة نشط.</string>
     <string name="auth_err_unexpected_cred">تم إرجاع نوع بيانات اعتماد غير متوقع.</string>
-    <string name="auth_err_failed">فشل تسجيل الدخول</string>
+    <string name="auth_err_failed">فشل تسجيل الدخول (%1$s)</string>
+    <string name="auth_err_cancelled">تم إلغاء تسجيل الدخول عبر Google أو لم يكتمل.</string>
     <string name="auth_err_no_credentials">لا يتوفر حساب Google على هذا الجهاز.</string>
+    <string name="auth_err_provider_config">خدمة Google Play غير مهيأة لتسجيل الدخول عبر Google على هذا الجهاز.</string>
+    <string name="auth_err_credential_failed">تعذر على Google Sign-In الحصول على رمز الدخول (%1$s). تأكد من تسجيل بصمة SHA-1 للتوقيع في Firebase وتفعيل تسجيل الدخول عبر Google.</string>
+    <string name="auth_err_invalid_token">أعاد Google Sign-In رمز تعريف غير صالح.</string>
+    <string name="auth_err_provider_disabled">تسجيل الدخول عبر Google معطّل في Firebase Authentication.</string>
+    <string name="auth_err_network">خطأ في الشبكة أثناء تسجيل الدخول عبر Google. تحقق من اتصالك وحاول مرة أخرى.</string>
+    <string name="auth_err_invalid_credential">رفض Google بيانات اعتماد تسجيل الدخول. تأكد من تسجيل بصمة SHA-1 في Firebase وحاول مرة أخرى.</string>
+    <string name="auth_err_play_services">خدمة Google Play غير متوفرة أو قديمة.</string>
     <string name="cd_sora_hero">خلفية بيئة الدراسة في SŌRA</string>
     <string name="cd_sora_logo">شعار SŌRA</string>
 

@@ -70,8 +70,16 @@
     <string name="auth_err_missing_client">Google Sign-In configuration missing: default_web_client_id not found</string>
     <string name="auth_err_no_activity">Sign-in requires an active screen context.</string>
     <string name="auth_err_unexpected_cred">Unexpected credential type returned.</string>
-    <string name="auth_err_failed">Sign in failed</string>
+    <string name="auth_err_failed">Sign in failed (%1$s)</string>
+    <string name="auth_err_cancelled">Google Sign-In was cancelled or did not complete.</string>
     <string name="auth_err_no_credentials">No Google account is available on this device.</string>
+    <string name="auth_err_provider_config">Google Play services is not configured for Google Sign-In on this device.</string>
+    <string name="auth_err_credential_failed">Google Sign-In could not get a sign-in token (%1$s). Verify that the release signing SHA-1 is registered in Firebase and that Google sign-in is enabled.</string>
+    <string name="auth_err_invalid_token">Google Sign-In returned an invalid ID token.</string>
+    <string name="auth_err_provider_disabled">Google Sign-In is disabled in Firebase Authentication.</string>
+    <string name="auth_err_network">Network error during Google Sign-In. Check your connection and try again.</string>
+    <string name="auth_err_invalid_credential">Google rejected the sign-in credential. Verify the release SHA-1 fingerprint in Firebase and try again.</string>
+    <string name="auth_err_play_services">Google Play services is unavailable or out of date.</string>
     <string name="cd_sora_hero">SŌRA study sanctuary backdrop</string>
     <string name="cd_sora_logo">SŌRA logo</string>
 

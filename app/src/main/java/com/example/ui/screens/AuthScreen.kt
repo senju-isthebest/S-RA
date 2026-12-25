@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.core.AppLanguage
-import com.example.core.attemptAutoSignIn
 import com.example.core.findActivity
 import com.example.core.onGoogleSignInClicked
 import com.example.ui.components.SoraLanguageSwitcher
@@ -44,16 +43,7 @@ fun AuthScreen(
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = {},
-            scope = scope
-        )
-    }
+    val cancelledMessage = stringResource(R.string.auth_err_cancelled)
 
     Box(
         modifier = Modifier
@@ -202,7 +192,10 @@ fun AuthScreen(
                             errorMessage = msg
                         },
                         scope = scope,
-                        onAuthCancelled = { isLoading = false }
+                        onAuthCancelled = {
+                            isLoading = false
+                            errorMessage = cancelledMessage
+                        }
                     )
                 },
                 enabled = !isLoading,

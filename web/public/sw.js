@@ -1,5 +1,5 @@
-const STATIC_CACHE = 'sora-static-v4';
-const SHELL_CACHE = 'sora-shell-v4';
+const STATIC_CACHE = 'sora-static-v5';
+const SHELL_CACHE = 'sora-shell-v5';
 const APP_SHELL = ['/index.html', '/manifest.webmanifest'];
 const MAX_STATIC_ENTRIES = 60;
 

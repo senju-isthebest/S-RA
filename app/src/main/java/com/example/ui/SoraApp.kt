@@ -28,7 +28,6 @@ import com.example.core.AppLanguage
 import com.example.core.LocalAppLanguage
 import com.example.core.SoraSettings
 import com.example.core.UserPreferences
-import com.example.core.authStateFlow
 import com.example.core.createLocalizedContext
 import com.example.core.findActivity
 import com.example.core.signOut
@@ -43,6 +42,7 @@ import com.example.ui.screens.*
 import com.example.ui.theme.SoraTheme
 import com.example.ui.theme.SoraThemeMode
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.launch
@@ -80,8 +80,12 @@ fun SoraApp() {
         createLocalizedContext(baseContext, settings.appLanguage)
     }
 
-    val currentUser by remember { Firebase.auth.authStateFlow() }
-        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth -> currentUser = auth.currentUser }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
 
     CompositionLocalProvider(
         LocalContext provides localizedContext,
@@ -94,7 +98,7 @@ fun SoraApp() {
                 AuthScreen(
                     selectedLanguage = settings.appLanguage,
                     onSelectLanguage = { lang -> scope.launch { userPreferences.setAppLanguage(lang) } },
-                    onAuthSuccess = {}
+                    onAuthSuccess = { currentUser = Firebase.auth.currentUser }
                 )
             } else {
                 val uid = currentUser!!.uid

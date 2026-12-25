@@ -54,7 +54,8 @@ Release builds **must not** be produced without Firebase configuration. Missing 
 
 - **Required file (local only, gitignored):** `app/google-services.json`
 - **Required package name in JSON:** `com.aistudio.sora.kxmzqr`
-- **Required OAuth client:** Web OAuth client (`client_type: 3`) so `default_web_client_id` is generated.
+- **Required OAuth clients:** Web OAuth client (`client_type: 3`) so `default_web_client_id` is generated, **and** an Android OAuth client (`client_type: 1`) whose `android_info.certificate_hash` matches the release signing certificate's SHA-1. The account picker can appear when the Web client is present while token issuance still fails if the Android client SHA-1 does not match the APK signer.
+- **Release signing SHA-1 (public fingerprint):** `5E:D2:92:F1:60:73:94:76:43:FC:37:90:DA:04:81:71:9D:DB:9A:05` (SHA-256 `AE:A4:47:B2:1F:D9:2A:E8:96:F0:91:FB:65:C8:C6:36:D0:4D:20:B7:67:0D:B2:16:16:F1:41:F4:73:E3:FA:7F`). Register it in **Firebase Console > Project settings > Your apps > Android app > SHA certificate fingerprints**, then download a fresh `google-services.json` and update the `SORA_ANDROID_GOOGLE_SERVICES_JSON` secret. If you only add the fingerprint, rebuild is not required for the Web client already in the APK, but refresh the secret/config for future builds.
 - **Fail-closed build guard:** `app/build.gradle.kts` fails Release task requests when `app/google-services.json` is missing and verifies generated `default_web_client_id` after `processReleaseGoogleServices`.
 - **Do not disable the guard** (`googleServices.missing.passthrough` must not be re-enabled).
 
@@ -83,27 +84,34 @@ gradle :app:verifyReleaseGoogleServicesResources :app:assembleRelease --no-daemo
 
 The build fails if `app/google-services.json` is missing/invalid, package mismatches, Web OAuth client is missing, or generated `default_web_client_id` is absent.
 
-## Official Release: v1.0.4 (`versionCode` 5)
+## Official Release: v1.0.5 (`versionCode` 6)
 
 **Status:** published on 2026-12-25 as the official GitHub release
-[`v1.0.4`](https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.4) and
+[`v1.0.5`](https://github.com/senju-isthebest/S-RA/releases/tag/v1.0.5) and
 deployed to the official SŌRA website (`https://sorahub.pages.dev/`). The
-production `/releases/latest.json` advertises Android **1.0.4**, and the
-published APK/AAB were downloaded and hash-verified. v1.0.3 and v1.0.2 remain
-available as older releases. No Google Developer Console / Limited Distribution
-registration was performed.
+production `/releases/latest.json` advertises Android **1.0.5**, and the
+published APK/AAB were downloaded and hash-verified. v1.0.4, v1.0.3, and v1.0.2
+remain available as older releases. No Google Developer Console / Limited
+Distribution registration was performed.
 
-- **Fix:** `AuthHelper` resolves `default_web_client_id` via
-  `Resources.getIdentifier()`, so Release resource shrinking removed the
-  generated string from the v1.0.3 APK even though the pre-shrink build verifier
-  passed. v1.0.4 adds `app/src/main/res/raw/keep.xml` with
-  `tools:keep="@string/default_web_client_id"`. `aapt2 dump resources` on the
-  packaged release APK confirms `string/default_web_client_id` is present and
-  non-empty.
-- **Regression:** v1.0.3 Google Sign-In showed "Google Sign-In configuration
-  missing: default_web_client_id not found". v1.0.3 remains published unchanged;
-  users should install/update to v1.0.4 (same signing key, `versionCode` 5).
-- **Automated results:** `:app:testDebugUnitTest` passed **64 tests / 11
+- **Fix (app-side):** Removes the silent automatic Credential Manager request
+  that ran when the sign-in screen opened, updates the signed-in UI state
+  immediately after `signInWithCredential` succeeds (instead of relying only on
+  the asynchronous auth-state listener), and replaces generic/cancelled
+  sign-in errors with specific Credential Manager and Firebase Auth error
+  messages. The v1.0.4 resource-retention fix remains (`default_web_client_id`
+  verified present in the packaged APK via `aapt2 dump resources`).
+- **Required owner configuration:** The local/CI `google-services.json`
+  contains an Android OAuth client certificate hash that does **not** match the
+  release APK signing certificate SHA-1
+  `5E:D2:92:F1:60:73:94:76:43:FC:37:90:DA:04:81:71:9D:DB:9A:05`. The account
+  picker can open, but Google token issuance fails without a matching
+  registered SHA-1. Add that public fingerprint to the existing Firebase
+  Android app, download the refreshed `google-services.json`, and update the
+  `SORA_ANDROID_GOOGLE_SERVICES_JSON` secret. This cannot be changed from app
+  code alone. No Google account/Console action was performed in this
+  environment.
+- **Automated results:** `:app:testDebugUnitTest` passed **65 tests / 12
   suites / 0 failures/errors/skipped**; `:app:lintRelease` passed with **0
   errors** and 157 non-blocking warnings; `:app:verifyReleaseGoogleServicesResources`,
   `:app:assembleRelease`, and `:app:bundleRelease` passed.
@@ -111,26 +119,42 @@ registration was performed.
   DN `CN=SORA Release, OU=SORA Mobile, O=SORA, C=US`, RSA 2048-bit,
   certificate SHA-256
   `aea447b21fd92ae896f091fb65c8c636d04d20b7670db21616f141f473e3fa7f`,
+  SHA-1 `5ed292f16073947643fc3790da0481719ddb9a05`,
   APK Signature Scheme v2 verified; zipalign passed; AAB signer verified with
   the same certificate.
 - **APK:** `app/build/outputs/apk/release/app-release.apk`
-  — **7,077,904 bytes**,
-  SHA-256 `280454AAC6AFEF6570AD27AD89D10F74A68CF642F0F152EDE3444A71C08910D0`;
+  — **7,082,760 bytes**,
+  SHA-256 `E51A507D14798A42FF1C1E8DF5C0A7349E0D78F7501410D1AC8A565833CA0B3F`;
   published at
-  `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.4/app-release.apk`.
+  `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.5/app-release.apk`.
 - **AAB:** `app/build/outputs/bundle/release/app-release.aab`
-  — **11,811,366 bytes**,
-  SHA-256 `B3ABCF12555B909CBF5750493A1810282A3CC887235C291CD0C2283DFAA36CBC`;
+  — **11,808,044 bytes**,
+  SHA-256 `A12FCF858FD5C1B1A137EB4B50ADD8D4EEA23784CF7F819F1BE1C7E41F0AE13B`;
   published at
-  `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.4/app-release.aab`.
+  `https://github.com/senju-isthebest/S-RA/releases/download/v1.0.5/app-release.aab`.
 - **Dependency scan:** OSV returned **0 findings** for 184 resolved
   `releaseRuntimeClasspath` coordinates and 230 resolved
   `debugUnitTestRuntimeClasspath` coordinates.
-- **Publication state:** v1.0.4 is published on GitHub and served by the SŌRA
-  website; v1.0.3/v1.0.2 remain available as older releases. Google Limited
-  Distribution eligibility/registration remains unconfirmed and unperformed.
+- **Publication state:** v1.0.5 is published on GitHub and served by the SŌRA
+  website; v1.0.4/v1.0.3/v1.0.2 remain available as older releases. Google
+  Limited Distribution eligibility/registration remains unconfirmed and
+  unperformed. Interactive device Sign-In after registering the SHA-1 remains
+  unverified here; see [`REMEDIATION-1.0.5.md`](android/REMEDIATION-1.0.5.md).
 
-### Previous Release: v1.0.3 (`versionCode` 4, superseded)
+### Previous Release: v1.0.4 (`versionCode` 5, superseded by app-state/error fix)
+
+Published on 2026-12-25. It fixed the v1.0.3 missing `default_web_client_id`
+resource by adding `app/src/main/res/raw/keep.xml` (`tools:keep="@string/default_web_client_id"`);
+the packaged resource is present and non-empty. On device this restored the
+Google account picker, but sign-in still did not continue after choosing an
+account because the app relied on an empty success callback plus the
+asynchronous auth-state flow, silently swallowed the automatic credential
+attempt, and showed only generic errors. The release signing
+certificate/fingerprint and all v1.0.4 assets remain unchanged. APK 7,077,904
+bytes, SHA-256
+`280454AAC6AFEF6570AD27AD89D10F74A68CF642F0F152EDE3444A71C08910D0`.
+
+### Earlier Release: v1.0.3 (`versionCode` 4, superseded)
 
 Published on 2026-12-23. It contained the v1.0.3 security/compatibility
 remediation but was **broken for Google Sign-In** because release resource
@@ -148,15 +172,18 @@ SHA-256 `C9C62DAA171095EFA152034D46B967210854CC1AE09F024D9A8A0FBE3D93ED38`.
 
 ## Remaining Manual Hardware Verification
 
-1. Install the v1.0.4 `:app:assembleRelease` APK on physical Android 7.0/7.1
+1. Register the release SHA-1 fingerprint in the existing Firebase Android
+   app, refresh `google-services.json`/`SORA_ANDROID_GOOGLE_SERVICES_JSON`, and
+   verify Google Sign-In on a physical device in v1.0.5 (the packaged
+   `default_web_client_id` resource is present and the app now updates state
+   immediately on success and surfaces specific errors). Test the "no Google
+   account on device" path, live Firestore sync, offline queue
+   persistence/recovery, and account deletion requiring recent
+   re-authentication.
+2. Install the v1.0.5 `:app:assembleRelease` APK on physical Android 7.0/7.1
    (API 24/25 if available), Android 8+, and a current-Android device/emulator;
    verify desugared startup, R8 behavior, Firestore listeners, and JSON
-   serialization. No real-device test was performed for v1.0.3/v1.0.4.
-2. Verify Google Sign-In on a physical device in v1.0.4 (the packaged
-   `default_web_client_id` resource is now present; the interactive flow itself
-   still requires device verification), including the "no Google account on
-   device" path, live Firestore sync, offline queue persistence/recovery, and
-   account deletion requiring recent re-authentication.
+   serialization. No real-device UI test was performed for v1.0.5 here.
 3. Verify local Ollama (`http://<LAN-IP>:11434` / `http://10.0.2.2:11434`)
    connectivity, streaming tutor responses, and Vision/OCR page capture, plus
    App Check behavior with Firebase Console enforcement.
